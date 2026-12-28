@@ -67,7 +67,7 @@
         #joystick-stick { width: 50px; height: 50px; background: rgba(255,255,255,0.5); border-radius: 50%; position: absolute; top: 35px; left: 35px; }
         #mobile-skill-btn { width: 80px; height: 80px; background: rgba(230, 57, 70, 0.8); border-radius: 50%; color: white; border: 2px solid #fff; font-weight: bold; font-size: 16px; margin-bottom: 10px; }
 
-        #crosshair { position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; background: rgba(255,255,255,0.7); border-radius: 50%; transform: translate(-50%, -50%); }
+        #crosshair { position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; background: rgba(255,255,255,0.7); border-radius: 50%; transform: translate(-50%, -50%); }#gameover-ui{position:fixed;inset:0;z-index:200;display:none;place-items:center;padding:24px;background:rgba(0,0,0,.82);backdrop-filter:blur(8px)}#gameover-ui .result-card{width:min(420px,100%);padding:30px;border:1px solid #76683a;border-radius:22px;background:linear-gradient(145deg,#242116,#0c0c09);text-align:center;box-shadow:0 25px 80px #0009}#gameover-ui h2{color:#f3e5ab;font-size:28px;margin-bottom:12px}#gameover-ui p{color:#d2cba9;line-height:1.8;margin-bottom:22px;white-space:pre-line}#gameover-ui .result-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}#gameover-ui button{min-height:46px;padding:12px 18px;border-radius:12px;border:0;font-weight:800;cursor:pointer}#retry-btn{background:#d2ad3d;color:#171306}#return-btn{background:#343329;color:#fff}#game-hud{z-index:10}canvas.backroom-renderer{position:fixed;inset:0;z-index:1;display:block;touch-action:none}@media(max-width:700px){#lobby-ui{padding:20px;overflow-y:auto;justify-content:flex-start;gap:22px}.lobby-header{padding:12px 0}.lobby-title{font-size:25px;letter-spacing:2px}.currency-box{font-size:14px;padding:9px 13px}.shop-container{height:auto;display:grid;grid-template-columns:1fr;gap:12px}.class-card{width:100%;height:auto;min-height:155px;padding:17px}.lobby-footer{margin-top:auto;gap:12px}.btn-start{padding:15px 24px;font-size:17px;letter-spacing:1px}#minimap-container{top:12px;left:12px;width:92px;height:92px}#minimap{width:88px;height:88px}.top-right-stats{top:12px;right:12px}.stat-item{font-size:15px}#mobile-controls{left:14px;right:14px;bottom:max(18px,env(safe-area-inset-bottom))}#joystick-area{width:112px;height:112px}#joystick-stick{top:31px;left:31px}#mobile-skill-btn{width:68px;height:68px}}
     </style>
   <link rel="stylesheet" href="/assets/style/game-shell.css">
 </head>
@@ -91,6 +91,7 @@
         </div>
     </div>
 
+    <div id="gameover-ui"><div class="result-card"><h2>☠️ 잡혔습니다!</h2><p id="gameover-summary"></p><div class="result-actions"><button id="retry-btn" type="button">다시 도전</button><button id="return-btn" type="button">로비로</button></div></div></div>
     <div id="vignette"></div>
     <div id="glitch-overlay"></div>
     
@@ -193,19 +194,16 @@
         let isPlaying = false, gameTime = 0, gameTimerInterval = null;
         let moveForward = false, moveBackward = false, moveLeft = false, moveRight = false;
         let skillCooldown = false, monsterStunned = false, speedMultiplier = 1;
+        let moveX = 0, moveY = 0, yaw = 0, pitch = 0, lastFrameTime = 0, gameEnded = false;
 
-        // 웹 오디오 API를 이용한 사운드 및 공포 심장소리 연출
-        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        let heartRateOsc = null;
 
         function startGame() {
             document.getElementById('lobby-ui').style.display = 'none';
             document.getElementById('game-hud').style.display = 'block';
             if ('ontouchstart' in window) document.getElementById('mobile-controls').style.display = 'flex';
 
-            init3D();
-            isPlaying = true;
-            gameTime = 0;
+            if (!window.THREE) { alert('3D 엔진을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.'); document.getElementById('lobby-ui').style.display='flex'; return; }
+            gameEnded=false;document.getElementById('gameover-ui').style.display='none';init3D();isPlaying=true;gameTime=0;lastFrameTime=performance.now();
             
             // 타이머 및 코인 수급 (10초당 1코인)
             gameTimerInterval = setInterval(() => {
@@ -229,9 +227,7 @@
             camera.position.set(0, 1.6, 0);
 
             renderer = new THREE.WebGLRenderer({ antialias: true });
-            renderer.setSize(window.innerWidth, window.innerHeight);
-            renderer.setClearColor(0x0a0a05);
-            document.body.appendChild(renderer.domElement);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.7));renderer.setSize(window.innerWidth,window.innerHeight);renderer.setClearColor(0x0a0a05);renderer.domElement.className='backroom-renderer';document.body.insertBefore(renderer.domElement,document.getElementById('vignette'));
 
             // 조명 (손전등 느낌)
             const flashLight = new THREE.SpotLight(0xfffaed, 2, 15, Math.PI / 6, 0.5);
@@ -243,15 +239,7 @@
             const ambientLight = new THREE.AmbientLight(0x222211);
             scene.add(ambientLight);
 
-            // 몬스터 생성 (유저 전달 이미지 사용)
-            const textureLoader = new THREE.TextureLoader();
-            // 업로드하신 선글라스 캐릭터 이미지 데이터
-            const monsterTex = textureLoader.load('https://lh3.googleusercontent.com/d/1_IMAGE_DATA_URL'); 
-            const monsterMat = new THREE.SpriteMaterial({ map: monsterTex });
-            monster = new THREE.Sprite(monsterMat);
-            monster.scale.set(2.5, 2.5, 1);
-            monster.position.set(0, 1.25, -20);
-            scene.add(monster);
+            const monsterCanvas=document.createElement('canvas');monsterCanvas.width=128;monsterCanvas.height=160;const mctx=monsterCanvas.getContext('2d');mctx.fillStyle='#16120d';mctx.beginPath();mctx.ellipse(64,80,43,66,0,0,Math.PI*2);mctx.fill();mctx.fillStyle='#b8a96a';mctx.beginPath();mctx.ellipse(48,66,12,8,-.15,0,Math.PI*2);mctx.ellipse(80,66,12,8,.15,0,Math.PI*2);mctx.fill();mctx.fillStyle='#a21d18';mctx.beginPath();mctx.arc(64,104,17,0,Math.PI);mctx.fill();mctx.strokeStyle='#eee1b7';mctx.lineWidth=4;for(let tooth=0;tooth<5;tooth++){mctx.beginPath();mctx.moveTo(52+tooth*6,104);mctx.lineTo(54+tooth*6,113);mctx.stroke()}const monsterTex=new THREE.CanvasTexture(monsterCanvas),monsterMat=new THREE.SpriteMaterial({map:monsterTex,transparent:true});monster=new THREE.Sprite(monsterMat);monster.scale.set(2.4,3,1);monster.position.set(0,1.5,-20);scene.add(monster);
 
             // 맵 벽면 생성 (간단한 백룸 구조)
             createMap();
@@ -259,8 +247,7 @@
             // 입력 이벤트 등록
             window.addEventListener('keydown', onKeyDown);
             window.addEventListener('keyup', onKeyUp);
-            window.addEventListener('contextmenu', e => { e.preventDefault(); useSkill(); });
-            setupMobileControls();
+            window.addEventListener('contextmenu',e=>{e.preventDefault();useSkill()});window.addEventListener('resize',onResize);renderer.domElement.addEventListener('click',()=>{if(!('ontouchstart'in window)&&renderer.domElement.requestPointerLock)renderer.domElement.requestPointerLock()});document.addEventListener('mousemove',onMouseLook);setupMobileControls();
         }
 
         function createMap() {
@@ -280,21 +267,7 @@
         }
 
         /* ================= 4. 실시간 게임 루프 및 호러 효과 ================= */
-        function animate() {
-            if (!isPlaying) return;
-            requestAnimationFrame(animate);
-
-            // 플레이어 이동
-            const moveSpeed = 0.08 * speedMultiplier;
-            if (moveForward) camera.translateZ(-moveSpeed);
-            if (moveBackward) camera.translateZ(moveSpeed);
-            if (moveLeft) camera.translateX(-moveSpeed);
-            if (moveRight) camera.translateX(moveSpeed);
-
-            // 몬스터 추적 AI
-            if (!monsterStunned) {
-                monster.position.lerp(camera.position, 0.007);
-            }
+        function animate(now=performance.now()){if(!isPlaying)return;requestAnimationFrame(animate);const delta=Math.min((now-lastFrameTime)/1000,.05);lastFrameTime=now;const moveSpeed=4.2*delta*speedMultiplier;if(moveForward||moveY<-.15)camera.translateZ(-moveSpeed*Math.max(moveForward?1:0,-moveY));if(moveBackward||moveY>.15)camera.translateZ(moveSpeed*Math.max(moveBackward?1:0,moveY));if(moveLeft||moveX<-.15)camera.translateX(-moveSpeed*Math.max(moveLeft?1:0,-moveX));if(moveRight||moveX>.15)camera.translateX(moveSpeed*Math.max(moveRight?1:0,moveX));camera.position.x=Math.max(-46,Math.min(46,camera.position.x));camera.position.z=Math.max(-46,Math.min(46,camera.position.z));if(!monsterStunned){const chase=1-Math.exp(-.42*delta),target=camera.position.clone();target.y=1.5;monster.position.lerp(target,chase);}
 
             // 거리 계산 및 공포 효과 연출
             const dist = camera.position.distanceTo(monster.position);
@@ -305,8 +278,7 @@
                 const intensity = (1 - dist / 12);
                 glitchOverlay.style.opacity = intensity;
                 // 미세한 카메라 흔들림 효과
-                camera.position.x += (Math.random() - 0.5) * intensity * 0.05;
-                camera.position.y = 1.6 + (Math.random() - 0.5) * intensity * 0.05;
+                camera.position.y=1.6+Math.sin(now*.025)*intensity*.025;
             } else {
                 glitchOverlay.style.opacity = 0;
             }
@@ -341,8 +313,7 @@
             }
 
             // 쿨타임 처리
-            const currentClassObj = CLASSES.find(c => c.id === selectedClass);
-            let remaining = currentClassObj.cd;
+            const currentClassObj=CLASSES.find(c=>c.id===selectedClass)||CLASSES[0];let remaining=currentClassObj.cd;
             skillCooldown = true;
 
             const timer = setInterval(() => {
@@ -357,19 +328,10 @@
         }
 
         /* ================= 6. 입력 처리 및 미니맵 ================= */
-        function onKeyDown(e) {
-            if (e.key === 'w' || e.key === 'W') moveForward = true;
-            if (e.key === 's' || e.key === 'S') moveBackward = true;
-            if (e.key === 'a' || e.key === 'A') moveLeft = true;
-            if (e.key === 'd' || e.key === 'D') moveRight = true;
-        }
-
-        function onKeyUp(e) {
-            if (e.key === 'w' || e.key === 'W') moveForward = false;
-            if (e.key === 's' || e.key === 'S') moveBackward = false;
-            if (e.key === 'a' || e.key === 'A') moveLeft = false;
-            if (e.key === 'd' || e.key === 'D') moveRight = false;
-        }
+        function onKeyDown(e){if(['w','W','ArrowUp'].includes(e.key))moveForward=true;if(['s','S','ArrowDown'].includes(e.key))moveBackward=true;if(['a','A','ArrowLeft'].includes(e.key))moveLeft=true;if(['d','D','ArrowRight'].includes(e.key))moveRight=true;if(e.code==='Space'){e.preventDefault();useSkill()}}
+        function onKeyUp(e){if(['w','W','ArrowUp'].includes(e.key))moveForward=false;if(['s','S','ArrowDown'].includes(e.key))moveBackward=false;if(['a','A','ArrowLeft'].includes(e.key))moveLeft=false;if(['d','D','ArrowRight'].includes(e.key))moveRight=false}
+        function onMouseLook(e){if(!isPlaying||document.pointerLockElement!==renderer?.domElement)return;yaw-=e.movementX*.0022;pitch=Math.max(-1.15,Math.min(1.15,pitch-e.movementY*.0022));camera.rotation.set(pitch,yaw,0,'YXZ')}
+        function onResize(){if(!camera||!renderer)return;camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();renderer.setSize(window.innerWidth,window.innerHeight)}
 
         function drawMinimap() {
             const canvas = document.getElementById('minimap');
@@ -388,22 +350,9 @@
             ctx.beginPath(); ctx.arc(60 + relX, 60 + relZ, 5, 0, Math.PI*2); ctx.fill();
         }
 
-        function gameOver() {
-            isPlaying = false;
-            clearInterval(gameTimerInterval);
-
-            if (gameTime > bestTime) {
-                bestTime = gameTime;
-                localStorage.setItem('br_best', bestTime);
-            }
-
-            alert(`☠️ 잡혔습니다!\n생존 시간: ${formatTime(gameTime)}\n획득 코인: ${Math.floor(gameTime/10)}🪙`);
-            location.reload();
-        }
-
-        function setupMobileControls() {
-            // 터치 조이스틱 구현 생략 가능 (필요 시 Touch Event 등록)
-        }
+        function gameOver(){if(gameEnded)return;gameEnded=true;isPlaying=false;clearInterval(gameTimerInterval);const earned=Math.floor(gameTime/10);if(gameTime>bestTime){bestTime=gameTime;localStorage.setItem('br_best',bestTime)}saveData();document.getElementById('lobby-best').innerText=formatTime(bestTime);document.getElementById('game-best').innerText=formatTime(bestTime);document.getElementById('gameover-summary').textContent=`생존 시간 ${formatTime(gameTime)} · 이번 판 획득 코인 ${earned}개\n최고 기록 ${formatTime(bestTime)}`;document.getElementById('gameover-ui').style.display='grid';if(document.pointerLockElement)document.exitPointerLock();moveForward=moveBackward=moveLeft=moveRight=false;moveX=moveY=0}
+        document.getElementById('retry-btn').addEventListener('click',()=>location.reload());document.getElementById('return-btn').addEventListener('click',()=>location.href='/');
+        function setupMobileControls(){const area=document.getElementById('joystick-area'),stick=document.getElementById('joystick-stick');if(!area||!stick)return;let pointerId=null;const update=e=>{const r=area.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let dx=e.clientX-cx,dy=e.clientY-cy;const max=r.width*.34,len=Math.hypot(dx,dy);if(len>max){dx=dx/len*max;dy=dy/len*max}moveX=dx/max;moveY=dy/max;stick.style.transform=`translate(${dx}px,${dy}px)`};area.addEventListener('pointerdown',e=>{pointerId=e.pointerId;area.setPointerCapture(pointerId);update(e)});area.addEventListener('pointermove',e=>{if(e.pointerId===pointerId)update(e)});const release=e=>{if(e.pointerId!==pointerId)return;pointerId=null;moveX=moveY=0;stick.style.transform='translate(0,0)'};area.addEventListener('pointerup',release);area.addEventListener('pointercancel',release);area.addEventListener('lostpointercapture',release);const canvas=renderer.domElement;let lookId=null,lastX=0,lastY=0;canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){lookId=e.pointerId;lastX=e.clientX;lastY=e.clientY;canvas.setPointerCapture(lookId)}});canvas.addEventListener('pointermove',e=>{if(e.pointerId!==lookId)return;const dx=e.clientX-lastX,dy=e.clientY-lastY;lastX=e.clientX;lastY=e.clientY;yaw-=dx*.004;pitch=Math.max(-1.15,Math.min(1.15,pitch-dy*.004));camera.rotation.set(pitch,yaw,0,'YXZ')});const stop=e=>{if(e.pointerId===lookId)lookId=null};canvas.addEventListener('pointerup',stop);canvas.addEventListener('pointercancel',stop)}
     </script>
   <script src="/game/js/game-shell.js" defer></script>
 </body>

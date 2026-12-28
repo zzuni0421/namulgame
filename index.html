@@ -71,9 +71,11 @@
             <button class="category-tab" data-filter="simulation" type="button">시뮬레이션</button>
             <button class="category-tab" data-filter="test" type="button">테스트</button>
             <button class="category-tab" data-filter="game" type="button">게임</button>
+            <button class="category-tab" data-filter="favorites" type="button">★ 즐겨찾기</button>
           </div>
         </div>
 
+        <div class="recent-games" id="recentGames" hidden><div class="recent-heading"><strong>최근 플레이</strong><button type="button" id="clearRecent">기록 지우기</button></div><div class="recent-list" id="recentList"></div></div>
         <div class="game-grid" id="gameGrid">
           <a class="game-card featured-card" data-category="simulation" data-name="나물 키우기 방치형" href="/game/html/grownamul.html">
             <div class="card-visual visual-garden"><span class="visual-emoji">🪴</span><span class="visual-sticker">꾸준히 키우기</span></div>

@@ -1,136 +1,21 @@
 "use strict";
-
-document.addEventListener("DOMContentLoaded", () => {
-  const SUPABASE_URL = "https://uetjeezjqkvpherrpreb.supabase.co";
-  const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVldGplZXpqcWt2cGhlcnJwcmViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjAwNzYyNjAsImV4cCI6MjA3NTY1MjI2MH0.icCYn-V8ekqk9NKadq7Cls_q8IGtKxZHG7NvDAn7r8w";
-
-  const loginButton = document.getElementById("btnOpenLogin");
-  const logoutButton = document.getElementById("btnLogout");
-  const userInfo = document.getElementById("userInfo");
-
-  // Supabase 로그인은 기존 프로젝트의 Google OAuth 설정을 그대로 사용합니다.
-  let supabaseClient = null;
-  if (window.supabase?.createClient) {
-    supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  }
-
-  function showSignedOut() {
-    if (userInfo) userInfo.textContent = "로그인하면 더 많은 기능을 이용할 수 있어요.";
-    if (loginButton) loginButton.hidden = false;
-    if (logoutButton) logoutButton.hidden = true;
-  }
-
-  function showSignedIn(user) {
-    const displayName = user.user_metadata?.full_name
-      || user.user_metadata?.name
-      || user.user_metadata?.user_name
-      || user.email
-      || "나물 친구";
-    if (userInfo) userInfo.textContent = `🌿 ${displayName}님 환영합니다!`;
-    if (loginButton) loginButton.hidden = true;
-    if (logoutButton) logoutButton.hidden = false;
-  }
-
-  if (loginButton) {
-    loginButton.addEventListener("click", async () => {
-      if (!supabaseClient) {
-        alert("로그인 서비스를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
-        return;
-      }
-      loginButton.disabled = true;
-      loginButton.textContent = "로그인 연결 중...";
-      const { error } = await supabaseClient.auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo: "https://namulgame.pages.dev/" }
-      });
-      if (error) {
-        alert("로그인 실패: " + error.message);
-        loginButton.disabled = false;
-        loginButton.textContent = "Google 로그인";
-      }
-    });
-  }
-
-  if (logoutButton) {
-    logoutButton.addEventListener("click", async () => {
-      if (!supabaseClient) return;
-      logoutButton.disabled = true;
-      const { error } = await supabaseClient.auth.signOut();
-      logoutButton.disabled = false;
-      if (error) {
-        alert("로그아웃 실패: " + error.message);
-        return;
-      }
-      showSignedOut();
-    });
-  }
-
-  if (supabaseClient) {
-    supabaseClient.auth.getUser().then(({ data, error }) => {
-      if (error || !data.user) showSignedOut();
-      else showSignedIn(data.user);
-    }).catch(showSignedOut);
-
-    supabaseClient.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) showSignedIn(session.user);
-      else showSignedOut();
-    });
-  } else {
-    showSignedOut();
-    if (loginButton) loginButton.title = "로그인 서비스를 사용할 수 없습니다.";
-  }
-
-  // 게임 카테고리와 검색은 별도 페이지 이동 없이 즉시 필터링합니다.
-  const cards = Array.from(document.querySelectorAll(".game-card"));
-  const tabs = Array.from(document.querySelectorAll(".category-tab"));
-  const searchInput = document.getElementById("gameSearch");
-  const visibleCount = document.getElementById("visibleCount");
-  const emptyState = document.getElementById("emptyState");
-  let activeCategory = "all";
-
-  function filterGames() {
-    const keyword = (searchInput?.value || "").trim().toLocaleLowerCase("ko-KR");
-    let count = 0;
-
-    cards.forEach((card) => {
-      const categoryMatches = activeCategory === "all" || card.dataset.category === activeCategory;
-      const nameMatches = !keyword || (card.dataset.name || "").toLocaleLowerCase("ko-KR").includes(keyword);
-      const visible = categoryMatches && nameMatches;
-      card.hidden = !visible;
-      if (visible) count += 1;
-    });
-
-    if (visibleCount) visibleCount.textContent = String(count);
-    if (emptyState) emptyState.hidden = count !== 0;
-  }
-
-  tabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-      activeCategory = tab.dataset.filter || "all";
-      tabs.forEach((item) => {
-        const selected = item === tab;
-        item.classList.toggle("active", selected);
-        item.setAttribute("aria-pressed", String(selected));
-      });
-      filterGames();
-    });
-  });
-
-  if (searchInput) {
-    searchInput.addEventListener("input", filterGames);
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "/" && !event.ctrlKey && !event.metaKey
-        && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) {
-        event.preventDefault();
-        searchInput.focus();
-      }
-      if (event.key === "Escape" && document.activeElement === searchInput) {
-        searchInput.value = "";
-        filterGames();
-        searchInput.blur();
-      }
-    });
-  }
-
-  filterGames();
+document.addEventListener("DOMContentLoaded",()=>{
+const SUPABASE_URL="https://uetjeezjqkvpherrpreb.supabase.co",SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVldGplZXpqcWt2cGhlcnJwcmViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjAwNzYyNjAsImV4cCI6MjA3NTY1MjI2MH0.icCYn-V8ekqk9NKadq7Cls_q8IGtKxZHG7NvDAn7r8w";
+const loginButton=document.getElementById("btnOpenLogin"),logoutButton=document.getElementById("btnLogout"),userInfo=document.getElementById("userInfo");let supabaseClient=null;if(window.supabase?.createClient)supabaseClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const notify=message=>{let n=document.getElementById("lobbyToast");if(!n){n=document.createElement("div");n.id="lobbyToast";n.className="lobby-toast";n.setAttribute("role","status");document.body.appendChild(n)}n.textContent=message;n.classList.add("show");clearTimeout(n._timer);n._timer=setTimeout(()=>n.classList.remove("show"),2000)};
+function showSignedOut(){if(userInfo)userInfo.textContent="로그인하면 더 많은 기능을 이용할 수 있어요.";if(loginButton)loginButton.hidden=false;if(logoutButton)logoutButton.hidden=true}
+function showSignedIn(user){const name=user.user_metadata?.full_name||user.user_metadata?.name||user.user_metadata?.user_name||user.email||"나물 친구";if(userInfo)userInfo.textContent=`🌿 ${name}님 환영합니다!`;if(loginButton)loginButton.hidden=true;if(logoutButton)logoutButton.hidden=false}
+if(loginButton)loginButton.addEventListener("click",async()=>{if(!supabaseClient){notify("로그인 서비스를 불러오지 못했어요.");return}loginButton.disabled=true;loginButton.textContent="로그인 연결 중...";const{error}=await supabaseClient.auth.signInWithOAuth({provider:"google",options:{redirectTo:"https://namulgame.pages.dev/"}});if(error){notify("로그인 실패: "+error.message);loginButton.disabled=false;loginButton.textContent="Google 로그인"}});
+if(logoutButton)logoutButton.addEventListener("click",async()=>{if(!supabaseClient)return;logoutButton.disabled=true;const{error}=await supabaseClient.auth.signOut();logoutButton.disabled=false;if(error){notify("로그아웃 실패: "+error.message);return}showSignedOut()});
+if(supabaseClient){supabaseClient.auth.getUser().then(({data,error})=>{if(error||!data.user)showSignedOut();else showSignedIn(data.user)}).catch(showSignedOut);supabaseClient.auth.onAuthStateChange((_event,session)=>session?.user?showSignedIn(session.user):showSignedOut())}else showSignedOut();
+const cards=[...document.querySelectorAll(".game-card")],tabs=[...document.querySelectorAll(".category-tab")],searchInput=document.getElementById("gameSearch"),visibleCount=document.getElementById("visibleCount"),emptyState=document.getElementById("emptyState");
+const read=key=>{try{const v=JSON.parse(localStorage.getItem(key)||"[]");return Array.isArray(v)?v:[]}catch{return[]}};let favorites=new Set(read("namul-favorites-v1")),recent=read("namul-recent-v1"),activeCategory="all";const recentWrap=document.getElementById("recentGames"),recentList=document.getElementById("recentList");
+function renderFavorites(){cards.forEach(card=>{let b=card.querySelector(".favorite-toggle");if(!b){b=document.createElement("button");b.type="button";b.className="favorite-toggle";b.setAttribute("aria-label","즐겨찾기");card.appendChild(b);b.addEventListener("click",e=>{e.preventDefault();e.stopPropagation();const href=card.getAttribute("href");favorites.has(href)?favorites.delete(href):favorites.add(href);localStorage.setItem("namul-favorites-v1",JSON.stringify([...favorites]));renderFavorites();filterGames();notify(favorites.has(href)?"즐겨찾기에 추가했어요.":"즐겨찾기에서 제거했어요.")})}const on=favorites.has(card.getAttribute("href"));b.textContent=on?"★":"☆";b.setAttribute("aria-pressed",String(on));b.title=on?"즐겨찾기 해제":"즐겨찾기 추가"})}
+function renderRecent(){if(!recentWrap||!recentList)return;recentList.replaceChildren();const list=recent.filter(x=>cards.some(c=>c.getAttribute("href")===x.href)).slice(0,5);recentWrap.hidden=!list.length;list.forEach(x=>{const c=cards.find(z=>z.getAttribute("href")===x.href),a=document.createElement("a");a.className="recent-item";a.href=x.href;a.textContent=(c?.querySelector("h3")?.textContent||x.name||"게임")+" ↗";recentList.appendChild(a)})}
+function remember(card){const href=card.getAttribute("href"),name=card.querySelector("h3")?.textContent||"게임";recent=[{href,name,playedAt:Date.now()},...recent.filter(x=>x.href!==href)].slice(0,8);localStorage.setItem("namul-recent-v1",JSON.stringify(recent))}
+cards.forEach(c=>c.addEventListener("click",()=>remember(c)));document.getElementById("clearRecent")?.addEventListener("click",()=>{recent=[];localStorage.removeItem("namul-recent-v1");renderRecent();notify("최근 플레이 기록을 지웠어요.")});
+function filterGames(){const q=(searchInput?.value||"").trim().toLocaleLowerCase("ko-KR");let n=0;cards.forEach(c=>{const category=activeCategory==="all"||c.dataset.category===activeCategory||(activeCategory==="favorites"&&favorites.has(c.getAttribute("href")));const match=!q||(c.dataset.name||"").toLocaleLowerCase("ko-KR").includes(q);c.hidden=!(category&&match);if(!c.hidden)n++});if(visibleCount)visibleCount.textContent=String(n);if(emptyState)emptyState.hidden=n!==0}
+tabs.forEach(t=>t.addEventListener("click",()=>{activeCategory=t.dataset.filter||"all";tabs.forEach(x=>{const on=x===t;x.classList.toggle("active",on);x.setAttribute("aria-pressed",String(on))});filterGames()}));
+if(searchInput){searchInput.addEventListener("input",filterGames);document.addEventListener("keydown",e=>{if(e.key==="/"&&!e.ctrlKey&&!e.metaKey&&!["INPUT","TEXTAREA"].includes(document.activeElement?.tagName)){e.preventDefault();searchInput.focus()}if(e.key==="Escape"&&document.activeElement===searchInput){searchInput.value="";filterGames();searchInput.blur()}})}
+const style=document.createElement("style");style.textContent=".lobby-toast{position:fixed;z-index:9999;left:50%;bottom:24px;transform:translate(-50%,12px);opacity:0;pointer-events:none;padding:12px 17px;border-radius:13px;background:#234d31;color:white;font-size:13px;font-weight:800;box-shadow:0 8px 25px #1d3b2933;transition:.2s}.lobby-toast.show{opacity:1;transform:translate(-50%,0)}";document.head.appendChild(style);renderFavorites();renderRecent();filterGames();
 });
