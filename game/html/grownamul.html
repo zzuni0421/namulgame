@@ -34,7 +34,7 @@ button{font:inherit}.app{max-width:1120px;margin:0 auto}.topbar{display:flex;jus
  <div class="garden-card"><div><div class="eyebrow">GARDEN STATUS</div><h3>오늘도 나물은 자라는 중!</h3><p id="garden-tip">작은 콩나물부터 차근차근 키워 보자.</p></div><div><div class="cps" id="cps-large">+0 / sec</div><div class="progress"><i id="garden-progress"></i></div></div></div>
 </section>
 <nav class="tabs" id="tabs"><button class="tab active" data-view="farm">🌱 농장</button><button class="tab" data-view="upgrades">⚙️ 연구소</button><button class="tab" data-view="missions">📅 일일 미션</button><button class="tab" data-view="codex">📖 나물 도감</button><button class="tab" data-view="prestige">✨ 환생</button></nav>
-<section class="view active" id="view-farm"><div class="section-head"><div><h2>나물 농장</h2><p>나물을 구매하면 초당 코인이 자동 생산돼요.</p></div><span id="farm-level" style="font-size:12px;color:var(--green);font-weight:900">GARDEN LV. 1</span></div><div class="plant-grid" id="shop"></div></section>
+<section class="view active" id="view-farm"><div class="section-head"><div><h2>나물 농장</h2><p>나물을 구매하면 초당 코인이 자동 생산돼요. 작물 아이콘을 누르면 즉시 수확할 수 있어요.</p></div><span id="farm-level" style="font-size:12px;color:var(--green);font-weight:900">GARDEN LV. 1</span></div><div class="plant-grid" id="shop"></div></section>
 <section class="view" id="view-upgrades"><div class="section-head"><div><h2>영구 연구 업그레이드</h2><p>코인을 투자해 농장 전체의 효율을 높여요.</p></div></div><div class="upgrade-grid" id="upgrade-grid"></div></section>
 <section class="view" id="view-missions"><div class="section-head"><div><h2>오늘의 미션</h2><p>매일 자정에 초기화돼요. 보상은 직접 수령!</p></div><span id="mission-date" style="font-size:11px;color:var(--muted)"></span></div><div class="mission-list" id="mission-list"></div></section>
 <section class="view" id="view-codex"><div class="section-head"><div><h2>나물 도감</h2><p>처음으로 구매한 나물은 도감에 기록돼요.</p></div><span id="codex-count" style="font-size:12px;color:var(--green);font-weight:900">0 / 9 발견</span></div><div class="codex-grid" id="codex-grid"></div></section>
@@ -115,7 +115,7 @@ function showRoulette(base){$('roulettePopup').style.display='flex';$('spinBtn')
 $('adBtn').onclick=showAdPopup;
 $('saveBtn').onclick=()=>saveGame(true);
 let lastRender=0;
-function tick(now){const dt=Math.min(2,(now-lastTick)/1000);lastTick=now;const income=getProduction()*dt;if(income>0)addCoins(income);totalPlaytime+=dt;dailyProgress.play+=dt;if(now-lastRender>500){render();lastRender=now}requestAnimationFrame(tick)}
+function tick(now){const dt=Math.min(2,(now-lastTick)/1000);lastTick=now;if(missionDate!==dayKey())resetDaily();const income=getProduction()*dt;if(income>0)addCoins(income);totalPlaytime+=dt;dailyProgress.play+=dt;if(now-lastRender>500){render();lastRender=now}requestAnimationFrame(tick)}
 loadGame();render();requestAnimationFrame(tick);setInterval(()=>saveGame(false),12000);window.addEventListener('beforeunload',()=>saveGame(false));document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveGame(false)});
 </script>
 <script src="/game/js/game-shell.js" defer></script>
