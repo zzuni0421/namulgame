@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
     <title>Backrooms: The Glitch Escape</title>
     <style>
         * { box-sizing: border-box; user-select: none; margin: 0; padding: 0; }
@@ -69,8 +69,9 @@
 
         #crosshair { position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; background: rgba(255,255,255,0.7); border-radius: 50%; transform: translate(-50%, -50%); }
     </style>
+  <link rel="stylesheet" href="/assets/style/game-shell.css">
 </head>
-<body>
+<body class="game-immersive">
 
     <div id="lobby-ui">
         <div class="lobby-header">
@@ -404,5 +405,6 @@
             // 터치 조이스틱 구현 생략 가능 (필요 시 Touch Event 등록)
         }
     </script>
+  <script src="/game/js/game-shell.js" defer></script>
 </body>
 </html>

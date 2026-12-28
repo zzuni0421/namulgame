@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>나물 키우기 방치형</title>
 <style>
 body {
@@ -86,6 +86,7 @@ button:hover { background:linear-gradient(to bottom,#4cd137,#27ae60); transform:
 #roulettePopup h2 {color:white; margin-bottom:10px;}
 #resultMsg {color:white; font-size:20px; margin-top:10px;}
 </style>
+  <link rel="stylesheet" href="/assets/style/game-shell.css">
 </head>
 <body>
 <div class="container">
@@ -150,20 +151,17 @@ const ADS = [
   { "url": "https://forms.gle/bEL2EeMexCVw4MXWA", "desc": "나물게임 관련 구글 폼" }
 ]
 
-function saveGame() {
-  localStorage.setItem("grownamul", JSON.stringify({coins, plants, totalPlaytime, lastSave:Date.now()}));
-  alert("게임이 저장되었습니다!");
-}
+function saveGame(showMessage = true) { localStorage.setItem("grownamul", JSON.stringify({coins, plants, totalPlaytime, lastSave:Date.now()})); if(showMessage) (window.namulToast || alert)("게임이 안전하게 저장됐어요!"); }
 
 function loadGame() {
-  const saved = JSON.parse(localStorage.getItem("grownamul"));
-  if(saved){
-    coins = saved.coins || 0;
-    plants = saved.plants || [];
-    totalPlaytime = saved.totalPlaytime || 0;
-    const elapsed = Math.floor((Date.now()-saved.lastSave)/1000);
-    const offlineIncome = getTotalCps()*elapsed;
-    if(elapsed>10) setTimeout(()=>showAdPopup(offlineIncome),500);
+  let saved = null; try { saved = JSON.parse(localStorage.getItem("grownamul") || "null"); } catch(error) { console.warn("저장 데이터 복구 실패",error); }
+  if(saved && Array.isArray(saved.plants)){
+    coins = Math.max(0,Number(saved.coins)||0);
+    plants = saved.plants.map((p,i)=>({...p,id:Number.isInteger(p.id)?p.id:i,count:Math.max(0,Number(p.count)||0),cps:Math.max(0,Number(p.cps)||0),cost:Math.max(1,Number(p.cost)||plantTypes[i]?.baseCost||1)}));
+    totalPlaytime = Math.max(0,Number(saved.totalPlaytime)||0);
+    const elapsed = Math.max(0,Math.floor((Date.now()-Number(saved.lastSave||Date.now()))/1000));
+    const offlineIncome = Math.floor(getTotalCps()*Math.min(elapsed,7200)*0.25);
+    if(offlineIncome>0){coins+=offlineIncome;setTimeout(()=> (window.namulToast||alert)(`오프라인 보상 +${offlineIncome.toLocaleString("ko-KR")} 코인!`),350);}
     startTime = Date.now();
   } else {
     plantTypes.forEach((p,i)=>plants.push({id:i, name:p.name, level:1, count:0, cps:p.baseCps, cost:p.baseCost}));
@@ -195,7 +193,8 @@ function updateUI() {
   shopEl.innerHTML="";
   plants.forEach(p=>{
     const btn=document.createElement("button");
-    btn.textContent=`${p.name} (보유:${p.count}) | 가격:${p.cost} | CPS:${p.cps}`;
+    btn.textContent=`${p.name} · 보유 ${p.count} · ${p.cost.toLocaleString("ko-KR")} 코인 · 초당 +${p.cps}`;
+    btn.disabled=coins<p.cost;
     btn.onclick=()=>buyPlant(p);
     shopEl.appendChild(btn);
   });
@@ -222,9 +221,12 @@ function buyPlant(p){
 
 setInterval(()=>{coins+=getTotalCps(); updateUI();},1000);
 setInterval(()=>{totalPlaytime=Math.floor((Date.now()-startTime)/60000); playtimeEl.textContent=totalPlaytime;},1000);
-document.getElementById("saveBtn").onclick=saveGame;
+document.getElementById("saveBtn").onclick=()=>saveGame(true);
 loadGame();
 updateUI();
+setInterval(()=>saveGame(false),10000);
+window.addEventListener("beforeunload",()=>saveGame(false));
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")saveGame(false);});
 
 function showAdPopup(reward) {
   const ad = ADS[Math.floor(Math.random() * ADS.length)];
@@ -267,5 +269,6 @@ function showRoulette(baseReward){
   };
 }
 </script>
+  <script src="/game/js/game-shell.js" defer></script>
 </body>
 </html>

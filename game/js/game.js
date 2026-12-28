@@ -16,6 +16,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let timerInterval;
   let spawnInterval;
   let isHard = false;
+  let bestScore = Number(localStorage.getItem("namulcatch-best") || 0);
 
   function startGame(mode) {
     resetGame();
@@ -73,7 +74,8 @@ document.addEventListener("DOMContentLoaded", () => {
     clearInterval(spawnInterval);
     field.innerHTML = "";
     gameOverEl.classList.remove("hidden");
-    finalScoreEl.textContent = `최종 점수: ${score}`;
+    if (score > bestScore) { bestScore = score; localStorage.setItem("namulcatch-best", String(bestScore)); }
+    finalScoreEl.textContent = `최종 점수: ${score} · 최고 기록: ${bestScore}`;
 
     if (!lobbyBtn) {
       lobbyBtn = document.createElement("button");
@@ -99,6 +101,8 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".mode-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const mode = btn.getAttribute("data-time");
+      document.querySelectorAll(".mode-btn,.hardModeBtn").forEach(item => item.classList.remove("active"));
+      btn.classList.add("active");
       startGame(mode);
     });
   });
@@ -106,13 +110,15 @@ document.addEventListener("DOMContentLoaded", () => {
   if (restartBtn) {
     restartBtn.addEventListener("click", () => {
       gameOverEl.classList.add("hidden");
-      scoreEl.textContent = "점수: 0";
-      timerEl.textContent = "남은 시간: -";
+      const selectedMode = document.querySelector(".mode-btn.active")?.dataset.time || "30";
+      startGame(selectedMode);
     });
   }
 
   if (hardModeBtn) {
     hardModeBtn.addEventListener("click", () => {
+      document.querySelectorAll(".mode-btn,.hardModeBtn").forEach(item => item.classList.remove("active"));
+      hardModeBtn.classList.add("active");
       startGame("hard");
     });
   }
