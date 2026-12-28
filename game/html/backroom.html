@@ -1,359 +1,168 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-    <title>Backrooms: The Glitch Escape</title>
-    <style>
-        * { box-sizing: border-box; user-select: none; margin: 0; padding: 0; }
-        body, html { width: 100%; height: 100%; overflow: hidden; background-color: #050505; font-family: 'Pretendard', sans-serif; color: #fff; }
-
-        /* ================= 2D 고급 로비 스타일 ================= */
-        #lobby-ui {
-            position: absolute; width: 100%; height: 100%; z-index: 100;
-            background: radial-gradient(circle at center, #1a1810 0%, #050503 100%);
-            display: flex; flex-direction: column; justify-content: space-between; padding: 40px;
-            box-shadow: inset 0 0 100px rgba(0,0,0,0.9);
-        }
-        .lobby-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #332d18; padding-bottom: 20px; }
-        .lobby-title { font-size: 36px; font-weight: 900; letter-spacing: 4px; color: #f3e5ab; text-shadow: 0 0 15px rgba(243, 229, 171, 0.4); }
-        .currency-box { background: rgba(255,255,255,0.05); border: 1px solid #d4af37; padding: 10px 25px; border-radius: 30px; font-size: 20px; color: #ffd700; font-weight: bold; }
-        
-        .shop-container { display: flex; gap: 20px; justify-content: center; align-items: center; height: 60%; }
-        .class-card {
-            width: 240px; height: 340px; background: rgba(20, 20, 20, 0.8); border: 1px solid #444; border-radius: 16px;
-            padding: 20px; display: flex; flex-direction: column; justify-content: space-between; transition: all 0.3s ease;
-            cursor: pointer; position: relative; overflow: hidden; backdrop-filter: blur(10px);
-        }
-        .class-card:hover { transform: translateY(-10px); border-color: #ffd700; box-shadow: 0 10px 30px rgba(255, 215, 0, 0.2); }
-        .class-card.selected { border: 2px solid #00ff88; box-shadow: 0 0 25px rgba(0, 255, 136, 0.3); }
-        .class-name { font-size: 22px; font-weight: bold; color: #fff; margin-bottom: 8px; }
-        .class-desc { font-size: 13px; color: #aaa; line-height: 1.4; }
-        .class-price { font-size: 18px; color: #ffd700; font-weight: bold; margin-top: 10px; }
-        .btn-buy {
-            width: 100%; padding: 12px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer;
-            background: linear-gradient(135deg, #ffd700, #b8860b); color: #000; transition: 0.2s;
-        }
-        .btn-buy:disabled { background: #333; color: #666; cursor: not-allowed; }
-
-        .lobby-footer { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #332d18; padding-top: 20px; }
-        .btn-start {
-            padding: 18px 60px; font-size: 24px; font-weight: 900; background: linear-gradient(135deg, #e52d27, #b31217);
-            color: white; border: none; border-radius: 40px; cursor: pointer; box-shadow: 0 0 20px rgba(229, 45, 39, 0.5);
-            letter-spacing: 2px; transition: 0.3s;
-        }
-        .btn-start:hover { transform: scale(1.05); box-shadow: 0 0 30px rgba(229, 45, 39, 0.8); }
-
-        /* ================= 3D 게임 UI & 효과 ================= */
-        #game-hud { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; display: none; z-index: 10; }
-        .top-right-stats { position: absolute; top: 20px; right: 20px; text-align: right; font-family: monospace; }
-        .stat-item { font-size: 20px; font-weight: bold; color: #fff; text-shadow: 2px 2px 4px #000; margin-bottom: 5px; }
-
-        /* 노이즈 & 호러 레이어 */
-        #glitch-overlay {
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;
-            opacity: 0; transition: opacity 0.1s ease; z-index: 5;
-            background: repeating-linear-gradient(0deg, rgba(0,0,0,0.15), rgba(0,0,0,0.15) 1px, transparent 1px, transparent 2px);
-        }
-        #vignette {
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4;
-            background: radial-gradient(circle, transparent 50%, rgba(0,0,0,0.8) 100%);
-        }
-
-        /* 컨트롤 및 미니맵 */
-        #minimap-container { position: absolute; top: 20px; left: 20px; width: 120px; height: 120px; border: 2px solid rgba(255,255,255,0.3); background: rgba(0,0,0,0.5); border-radius: 8px; }
-        #mobile-controls { position: absolute; bottom: 30px; left: 30px; right: 30px; display: none; justify-content: space-between; align-items: flex-end; pointer-events: auto; }
-        #joystick-area { width: 120px; height: 120px; background: rgba(255,255,255,0.15); border-radius: 50%; position: relative; touch-action: none; border: 1px solid rgba(255,255,255,0.3); }
-        #joystick-stick { width: 50px; height: 50px; background: rgba(255,255,255,0.5); border-radius: 50%; position: absolute; top: 35px; left: 35px; }
-        #mobile-skill-btn { width: 80px; height: 80px; background: rgba(230, 57, 70, 0.8); border-radius: 50%; color: white; border: 2px solid #fff; font-weight: bold; font-size: 16px; margin-bottom: 10px; }
-
-        #crosshair { position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; background: rgba(255,255,255,0.7); border-radius: 50%; transform: translate(-50%, -50%); }#gameover-ui{position:fixed;inset:0;z-index:200;display:none;place-items:center;padding:24px;background:rgba(0,0,0,.82);backdrop-filter:blur(8px)}#gameover-ui .result-card{width:min(420px,100%);padding:30px;border:1px solid #76683a;border-radius:22px;background:linear-gradient(145deg,#242116,#0c0c09);text-align:center;box-shadow:0 25px 80px #0009}#gameover-ui h2{color:#f3e5ab;font-size:28px;margin-bottom:12px}#gameover-ui p{color:#d2cba9;line-height:1.8;margin-bottom:22px;white-space:pre-line}#gameover-ui .result-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}#gameover-ui button{min-height:46px;padding:12px 18px;border-radius:12px;border:0;font-weight:800;cursor:pointer}#retry-btn{background:#d2ad3d;color:#171306}#return-btn{background:#343329;color:#fff}#game-hud{z-index:10}canvas.backroom-renderer{position:fixed;inset:0;z-index:1;display:block;touch-action:none}@media(max-width:700px){#lobby-ui{padding:20px;overflow-y:auto;justify-content:flex-start;gap:22px}.lobby-header{padding:12px 0}.lobby-title{font-size:25px;letter-spacing:2px}.currency-box{font-size:14px;padding:9px 13px}.shop-container{height:auto;display:grid;grid-template-columns:1fr;gap:12px}.class-card{width:100%;height:auto;min-height:155px;padding:17px}.lobby-footer{margin-top:auto;gap:12px}.btn-start{padding:15px 24px;font-size:17px;letter-spacing:1px}#minimap-container{top:12px;left:12px;width:92px;height:92px}#minimap{width:88px;height:88px}.top-right-stats{top:12px;right:12px}.stat-item{font-size:15px}#mobile-controls{left:14px;right:14px;bottom:max(18px,env(safe-area-inset-bottom))}#joystick-area{width:112px;height:112px}#joystick-stick{top:31px;left:31px}#mobile-skill-btn{width:68px;height:68px}}
-    </style>
-  <link rel="stylesheet" href="/assets/style/game-shell.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#17170f">
+<title>BACKROOMS: NEVER END</title>
+<link rel="stylesheet" href="/assets/style/game-shell.css">
+<style>
+:root{color-scheme:dark;--gold:#d8c77b;--muted:#aaa78f;--danger:#e34e42}
+*{box-sizing:border-box;user-select:none;-webkit-user-select:none}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#11110c;color:#f4f0d9;font-family:Arial,'Pretendard',sans-serif}
+canvas.backroom-renderer{position:fixed;inset:0;z-index:1;display:block;touch-action:none}
+#lobby-ui{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;justify-content:space-between;padding:clamp(20px,4vw,54px);background:radial-gradient(ellipse at 50% 35%,#383321 0,#19180f 42%,#080807 100%);overflow:auto}
+.lobby-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #74643a;padding-bottom:18px;gap:16px}
+.brand{font-size:clamp(27px,5vw,48px);font-weight:1000;letter-spacing:.18em;color:#e8d99c;text-shadow:0 0 24px #d4b65b55}
+.currency{border:1px solid #8e7940;border-radius:999px;padding:10px 18px;color:#f5d879;background:#0005;font-weight:800}
+.lobby-center{max-width:1000px;width:100%;margin:30px auto;display:grid;grid-template-columns:1.1fr .9fr;gap:24px;align-items:center}
+.intro h1{font-size:clamp(28px,5vw,54px);line-height:1.05;margin:0 0 14px;color:#f2e8c5}
+.intro p{color:#b8b29a;line-height:1.8;max-width:560px}
+.warning{margin-top:20px;padding:14px 16px;border-left:3px solid #c4a44e;background:#ffffff08;color:#d7cfad;line-height:1.7;font-size:13px}
+.class-list{display:grid;gap:12px}
+.class-card{padding:17px;border:1px solid #5a543d;border-radius:16px;background:linear-gradient(130deg,#292719dd,#10100ddd);cursor:pointer;transition:.2s}
+.class-card.selected{border-color:#b8d58c;box-shadow:0 0 0 1px #b8d58c55,0 10px 30px #0008}
+.class-card:hover{transform:translateY(-2px);border-color:#d6bd6e}
+.class-name{font-size:18px;font-weight:900}.class-desc{font-size:12px;color:#aaa58e;line-height:1.5;margin:7px 0}.class-price{color:#e5ce7c;font-size:13px;font-weight:800}
+.btn{border:0;border-radius:12px;padding:13px 18px;font-weight:900;cursor:pointer;background:#d2b85e;color:#171509}
+.btn:disabled{opacity:.4;cursor:not-allowed}.btn.secondary{background:#353326;color:#eee8ce}.btn.danger{background:#842f29;color:white}
+.lobby-foot{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #554b2d;padding-top:18px;gap:18px}
+.best-label{font-size:12px;color:#99927b}.best-value{font-size:26px;color:#f2d77c;font-weight:900}
+#start-btn{font-size:18px;padding:17px 36px;background:linear-gradient(135deg,#c7b15f,#80672c);box-shadow:0 8px 30px #b89a3a33}
+#game-hud{display:none;position:fixed;inset:0;z-index:5;pointer-events:none}
+.hud-top{position:absolute;top:18px;left:18px;right:18px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.hud-panel{background:#080806a8;border:1px solid #c5b87944;border-radius:12px;padding:10px 14px;backdrop-filter:blur(7px);min-width:112px}
+.hud-number{font:800 20px monospace;color:#f4e4a8}.hud-label{font-size:10px;color:#aaa58f;letter-spacing:.12em;margin-bottom:4px}
+.hud-right{text-align:right}.meter{height:7px;width:min(190px,32vw);background:#ffffff22;border-radius:9px;overflow:hidden;margin-top:7px}.meter>i{display:block;height:100%;width:100%;background:#b7d18a;transition:width .15s}
+#fear-bar>i{background:#d95c4e}
+#crosshair{position:absolute;left:50%;top:50%;width:4px;height:4px;border-radius:50%;background:#fff9;box-shadow:0 0 6px #fff}
+#vignette,#glitch-overlay{position:fixed;inset:0;pointer-events:none;z-index:4}
+#vignette{background:radial-gradient(ellipse,transparent 38%,#000b 100%);opacity:.65}
+#glitch-overlay{z-index:6;opacity:0;background:repeating-linear-gradient(0deg,#0003 0 1px,transparent 1px 3px);transition:opacity .15s}
+#danger-flash{position:fixed;inset:0;z-index:5;pointer-events:none;border:0 solid #e33;transition:border-width .15s}
+#mobile-controls{display:none;position:fixed;z-index:8;bottom:max(18px,env(safe-area-inset-bottom));left:18px;right:18px;justify-content:space-between;align-items:flex-end;pointer-events:none}
+#joystick-area{width:124px;height:124px;border:1px solid #ffffff55;background:#ffffff19;border-radius:50%;position:relative;touch-action:none;pointer-events:auto}
+#joystick-stick{position:absolute;width:48px;height:48px;left:37px;top:37px;border-radius:50%;background:#ffffff88;box-shadow:0 2px 15px #0008}
+.mobile-actions{display:flex;gap:10px;align-items:flex-end;pointer-events:auto}
+.mobile-actions button{width:68px;height:68px;border-radius:50%;border:1px solid #ffffff77;background:#27251dcc;color:white;font-weight:900;touch-action:none}
+.mobile-actions #sprint-btn{background:#88702d}.mobile-actions #skill-btn{background:#873a35}
+#gameover-ui{display:none;position:fixed;inset:0;z-index:30;place-items:center;padding:22px;background:#000d;backdrop-filter:blur(9px)}
+.result-card{width:min(440px,100%);padding:30px;border:1px solid #8b7441;border-radius:20px;background:linear-gradient(145deg,#282517,#0c0c09);text-align:center;box-shadow:0 25px 90px #000}
+.result-card h2{font-size:30px;color:#e8d99c;margin:0 0 12px}.result-card p{white-space:pre-line;color:#d1c9a8;line-height:1.8}.result-actions{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+#toast{position:fixed;z-index:40;left:50%;bottom:25px;transform:translateX(-50%);background:#111e;color:#f5e7b4;border:1px solid #b49b55;padding:10px 16px;border-radius:12px;opacity:0;pointer-events:none;transition:.2s}
+@media(max-width:760px){#lobby-ui{padding:20px;justify-content:flex-start;gap:22px}.lobby-center{grid-template-columns:1fr;margin:0 auto;gap:14px}.intro h1{font-size:34px}.intro p{font-size:13px;margin:8px 0}.warning{margin-top:10px}.class-list{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.class-card{padding:10px}.class-name{font-size:14px}.class-desc{font-size:10px}.class-price{font-size:11px}.lobby-foot{margin-top:auto}.best-value{font-size:21px}#start-btn{padding:14px 20px;font-size:15px}.hud-top{top:10px;left:10px;right:10px}.hud-panel{padding:8px 10px;min-width:90px}.hud-number{font-size:16px}.hud-label{font-size:9px}#mobile-controls{display:flex}}
+@media(max-width:390px){.class-list{grid-template-columns:1fr}.class-card{display:flex;align-items:center;justify-content:space-between;gap:8px}.class-desc{max-width:190px}}
+</style>
 </head>
 <body class="game-immersive">
-
-    <div id="lobby-ui">
-        <div class="lobby-header">
-            <div class="lobby-title">BACKROOMS</div>
-            <div class="currency-box">🪙 <span id="lobby-coins">0</span> 코인</div>
-        </div>
-
-        <div class="shop-container" id="shop-list">
-            </div>
-
-        <div class="lobby-footer">
-            <div>
-                <div style="font-size: 14px; color: #888;">최고 생존 기록</div>
-                <div style="font-size: 24px; color: #ffd700; font-weight: bold;" id="lobby-best">00:00</div>
-            </div>
-            <button class="btn-start" onclick="startGame()">게 임 시 작</button>
-        </div>
-    </div>
-
-    <div id="gameover-ui"><div class="result-card"><h2>☠️ 잡혔습니다!</h2><p id="gameover-summary"></p><div class="result-actions"><button id="retry-btn" type="button">다시 도전</button><button id="return-btn" type="button">로비로</button></div></div></div>
-    <div id="vignette"></div>
-    <div id="glitch-overlay"></div>
-    
-    <div id="game-hud">
-        <div id="crosshair"></div>
-        <div id="minimap-container"><canvas id="minimap" width="120" height="120"></canvas></div>
-        
-        <div class="top-right-stats">
-            <div class="stat-item">⏱️ <span id="game-timer">00:00</span></div>
-            <div class="stat-item" style="color: #888; font-size: 14px;">🏆 BEST: <span id="game-best">00:00</span></div>
-            <div class="stat-item" style="color: #ffd700;">🪙 <span id="game-coins">0</span></div>
-            <div class="stat-item" style="color: #00ff88; font-size: 14px; margin-top: 10px;">스킬 쿨타임: <span id="skill-cd">READY</span></div>
-        </div>
-
-        <div id="mobile-controls">
-            <div id="joystick-area"><div id="joystick-stick"></div></div>
-            <button id="mobile-skill-btn" onclick="useSkill()">스킬</button>
-        </div>
-    </div>
-
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script>
-        /* ================= 1. 데이터 및 클래스 정의 ================= */
-        const CLASSES = [
-            { id: 'runner', name: '스프린터', price: 0, desc: '우클릭/버튼 클릭 시 4초간 이동 속도가 80% 증가합니다.', cd: 8 },
-            { id: 'stunner', name: '플래시', price: 30, desc: '괴물을 3.5초 동안 제자리에 마비시킵니다.', cd: 12 },
-            { id: 'teleport', name: '차원 이동자', price: 60, desc: '바라보는 안전한 방향으로 순간이동합니다.', cd: 15 }
-        ];
-
-        let coins = parseInt(localStorage.getItem('br_coins') || '0');
-        let bestTime = parseInt(localStorage.getItem('br_best') || '0');
-        let unlockedClasses = JSON.parse(localStorage.getItem('br_classes') || '["runner"]');
-        let selectedClass = localStorage.getItem('br_selected') || 'runner';
-
-        /* ================= 2. 2D 로비 및 상점 시스템 ================= */
-        function updateLobbyUI() {
-            document.getElementById('lobby-coins').innerText = coins;
-            document.getElementById('lobby-best').innerText = formatTime(bestTime);
-            
-            const shopContainer = document.getElementById('shop-list');
-            shopContainer.innerHTML = '';
-
-            CLASSES.forEach(c => {
-                const isUnlocked = unlockedClasses.includes(c.id);
-                const isSelected = selectedClass === c.id;
-                
-                const card = document.createElement('div');
-                card.className = `class-card ${isSelected ? 'selected' : ''}`;
-                card.onclick = () => selectClass(c.id);
-
-                card.innerHTML = `
-                    <div>
-                        <div class="class-name">${c.name}</div>
-                        <div class="class-desc">${c.desc}</div>
-                    </div>
-                    <div>
-                        <div class="class-price">${isUnlocked ? (isSelected ? '선택됨' : '보유중') : '🪙 ' + c.price}</div>
-                        ${!isUnlocked ? `<button class="btn-buy" onclick="buyClass(event, '${c.id}', ${c.price})" ${coins < c.price ? 'disabled' : ''}>구매하기</button>` : ''}
-                    </div>
-                `;
-                shopContainer.appendChild(card);
-            });
-        }
-
-        function buyClass(e, classId, price) {
-            e.stopPropagation();
-            if (coins >= price && !unlockedClasses.includes(classId)) {
-                coins -= price;
-                unlockedClasses.push(classId);
-                selectedClass = classId;
-                saveData();
-                updateLobbyUI();
-            }
-        }
-
-        function selectClass(classId) {
-            if (unlockedClasses.includes(classId)) {
-                selectedClass = classId;
-                saveData();
-                updateLobbyUI();
-            }
-        }
-
-        function saveData() {
-            localStorage.setItem('br_coins', coins);
-            localStorage.setItem('br_classes', JSON.stringify(unlockedClasses));
-            localStorage.setItem('br_selected', selectedClass);
-        }
-
-        function formatTime(s) {
-            const m = Math.floor(s / 60).toString().padStart(2, '0');
-            const sec = (s % 60).toString().padStart(2, '0');
-            return `${m}:${sec}`;
-        }
-
-        updateLobbyUI();
-
-        /* ================= 3. 3D 게임 엔진 및 호러 시스템 ================= */
-        let scene, camera, renderer, monster;
-        let isPlaying = false, gameTime = 0, gameTimerInterval = null;
-        let moveForward = false, moveBackward = false, moveLeft = false, moveRight = false;
-        let skillCooldown = false, monsterStunned = false, speedMultiplier = 1;
-        let moveX = 0, moveY = 0, yaw = 0, pitch = 0, lastFrameTime = 0, gameEnded = false;
-
-
-        function startGame() {
-            document.getElementById('lobby-ui').style.display = 'none';
-            document.getElementById('game-hud').style.display = 'block';
-            if ('ontouchstart' in window) document.getElementById('mobile-controls').style.display = 'flex';
-
-            if (!window.THREE) { alert('3D 엔진을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.'); document.getElementById('lobby-ui').style.display='flex'; return; }
-            gameEnded=false;document.getElementById('gameover-ui').style.display='none';init3D();isPlaying=true;gameTime=0;lastFrameTime=performance.now();
-            
-            // 타이머 및 코인 수급 (10초당 1코인)
-            gameTimerInterval = setInterval(() => {
-                gameTime++;
-                document.getElementById('game-timer').innerText = formatTime(gameTime);
-                if (gameTime % 10 === 0) {
-                    coins++;
-                    document.getElementById('game-coins').innerText = coins;
-                    saveData();
-                }
-            }, 1000);
-
-            animate();
-        }
-
-        function init3D() {
-            scene = new THREE.Scene();
-            scene.fog = new THREE.FogExp2(0x111108, 0.12); // 백룸의 짙은 노란 안개
-
-            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
-            camera.position.set(0, 1.6, 0);
-
-            renderer = new THREE.WebGLRenderer({ antialias: true });
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.7));renderer.setSize(window.innerWidth,window.innerHeight);renderer.setClearColor(0x0a0a05);renderer.domElement.className='backroom-renderer';document.body.insertBefore(renderer.domElement,document.getElementById('vignette'));
-
-            // 조명 (손전등 느낌)
-            const flashLight = new THREE.SpotLight(0xfffaed, 2, 15, Math.PI / 6, 0.5);
-            camera.add(flashLight);
-            flashLight.position.set(0, 0, 1);
-            flashLight.target = camera;
-            scene.add(camera);
-
-            const ambientLight = new THREE.AmbientLight(0x222211);
-            scene.add(ambientLight);
-
-            const monsterCanvas=document.createElement('canvas');monsterCanvas.width=128;monsterCanvas.height=160;const mctx=monsterCanvas.getContext('2d');mctx.fillStyle='#16120d';mctx.beginPath();mctx.ellipse(64,80,43,66,0,0,Math.PI*2);mctx.fill();mctx.fillStyle='#b8a96a';mctx.beginPath();mctx.ellipse(48,66,12,8,-.15,0,Math.PI*2);mctx.ellipse(80,66,12,8,.15,0,Math.PI*2);mctx.fill();mctx.fillStyle='#a21d18';mctx.beginPath();mctx.arc(64,104,17,0,Math.PI);mctx.fill();mctx.strokeStyle='#eee1b7';mctx.lineWidth=4;for(let tooth=0;tooth<5;tooth++){mctx.beginPath();mctx.moveTo(52+tooth*6,104);mctx.lineTo(54+tooth*6,113);mctx.stroke()}const monsterTex=new THREE.CanvasTexture(monsterCanvas),monsterMat=new THREE.SpriteMaterial({map:monsterTex,transparent:true});monster=new THREE.Sprite(monsterMat);monster.scale.set(2.4,3,1);monster.position.set(0,1.5,-20);scene.add(monster);
-
-            // 맵 벽면 생성 (간단한 백룸 구조)
-            createMap();
-
-            // 입력 이벤트 등록
-            window.addEventListener('keydown', onKeyDown);
-            window.addEventListener('keyup', onKeyUp);
-            window.addEventListener('contextmenu',e=>{e.preventDefault();useSkill()});window.addEventListener('resize',onResize);renderer.domElement.addEventListener('click',()=>{if(!('ontouchstart'in window)&&renderer.domElement.requestPointerLock)renderer.domElement.requestPointerLock()});document.addEventListener('mousemove',onMouseLook);setupMobileControls();
-        }
-
-        function createMap() {
-            const wallMat = new THREE.MeshBasicMaterial({ color: 0x554c24 });
-            const floorMat = new THREE.MeshBasicMaterial({ color: 0x222015 });
-
-            const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), floorMat);
-            floor.rotation.x = -Math.PI / 2;
-            scene.add(floor);
-
-            // 무작위 벽 기둥 생성
-            for(let i=0; i<30; i++) {
-                const wall = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 4), wallMat);
-                wall.position.set((Math.random()-0.5)*60, 2, (Math.random()-0.5)*60);
-                scene.add(wall);
-            }
-        }
-
-        /* ================= 4. 실시간 게임 루프 및 호러 효과 ================= */
-        function animate(now=performance.now()){if(!isPlaying)return;requestAnimationFrame(animate);const delta=Math.min((now-lastFrameTime)/1000,.05);lastFrameTime=now;const moveSpeed=4.2*delta*speedMultiplier;if(moveForward||moveY<-.15)camera.translateZ(-moveSpeed*Math.max(moveForward?1:0,-moveY));if(moveBackward||moveY>.15)camera.translateZ(moveSpeed*Math.max(moveBackward?1:0,moveY));if(moveLeft||moveX<-.15)camera.translateX(-moveSpeed*Math.max(moveLeft?1:0,-moveX));if(moveRight||moveX>.15)camera.translateX(moveSpeed*Math.max(moveRight?1:0,moveX));camera.position.x=Math.max(-46,Math.min(46,camera.position.x));camera.position.z=Math.max(-46,Math.min(46,camera.position.z));if(!monsterStunned){const chase=1-Math.exp(-.42*delta),target=camera.position.clone();target.y=1.5;monster.position.lerp(target,chase);}
-
-            // 거리 계산 및 공포 효과 연출
-            const dist = camera.position.distanceTo(monster.position);
-            
-            // 1) 괴물이 접근할수록 화면 노이즈 & 암전 심화
-            const glitchOverlay = document.getElementById('glitch-overlay');
-            if (dist < 12) {
-                const intensity = (1 - dist / 12);
-                glitchOverlay.style.opacity = intensity;
-                // 미세한 카메라 흔들림 효과
-                camera.position.y=1.6+Math.sin(now*.025)*intensity*.025;
-            } else {
-                glitchOverlay.style.opacity = 0;
-            }
-
-            // 2) 충돌 처리 (잡혔을 때)
-            if (dist < 1.2) {
-                gameOver();
-            }
-
-            // 미니맵 그리기
-            drawMinimap();
-
-            renderer.render(scene, camera);
-        }
-
-        /* ================= 5. 스킬 시스템 ================= */
-        function useSkill() {
-            if (skillCooldown || !isPlaying) return;
-
-            const cdText = document.getElementById('skill-cd');
-
-            if (selectedClass === 'runner') {
-                speedMultiplier = 1.8;
-                setTimeout(() => speedMultiplier = 1, 4000);
-            } else if (selectedClass === 'stunner') {
-                monsterStunned = true;
-                setTimeout(() => monsterStunned = false, 3500);
-            } else if (selectedClass === 'teleport') {
-                const dir = new THREE.Vector3();
-                camera.getWorldDirection(dir);
-                camera.position.addScaledVector(dir, 10);
-            }
-
-            // 쿨타임 처리
-            const currentClassObj=CLASSES.find(c=>c.id===selectedClass)||CLASSES[0];let remaining=currentClassObj.cd;
-            skillCooldown = true;
-
-            const timer = setInterval(() => {
-                remaining--;
-                cdText.innerText = `${remaining}초`;
-                if (remaining <= 0) {
-                    clearInterval(timer);
-                    skillCooldown = false;
-                    cdText.innerText = "READY";
-                }
-            }, 1000);
-        }
-
-        /* ================= 6. 입력 처리 및 미니맵 ================= */
-        function onKeyDown(e){if(['w','W','ArrowUp'].includes(e.key))moveForward=true;if(['s','S','ArrowDown'].includes(e.key))moveBackward=true;if(['a','A','ArrowLeft'].includes(e.key))moveLeft=true;if(['d','D','ArrowRight'].includes(e.key))moveRight=true;if(e.code==='Space'){e.preventDefault();useSkill()}}
-        function onKeyUp(e){if(['w','W','ArrowUp'].includes(e.key))moveForward=false;if(['s','S','ArrowDown'].includes(e.key))moveBackward=false;if(['a','A','ArrowLeft'].includes(e.key))moveLeft=false;if(['d','D','ArrowRight'].includes(e.key))moveRight=false}
-        function onMouseLook(e){if(!isPlaying||document.pointerLockElement!==renderer?.domElement)return;yaw-=e.movementX*.0022;pitch=Math.max(-1.15,Math.min(1.15,pitch-e.movementY*.0022));camera.rotation.set(pitch,yaw,0,'YXZ')}
-        function onResize(){if(!camera||!renderer)return;camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();renderer.setSize(window.innerWidth,window.innerHeight)}
-
-        function drawMinimap() {
-            const canvas = document.getElementById('minimap');
-            const ctx = canvas.getContext('2d');
-            ctx.clearRect(0, 0, 120, 120);
-
-            // 중앙: 플레이어
-            ctx.fillStyle = '#00ff88';
-            ctx.beginPath(); ctx.arc(60, 60, 4, 0, Math.PI*2); ctx.fill();
-
-            // 괴물 위치 상대 좌표 표시
-            const relX = (monster.position.x - camera.position.x) * 2;
-            const relZ = (monster.position.z - camera.position.z) * 2;
-
-            ctx.fillStyle = '#ff0055';
-            ctx.beginPath(); ctx.arc(60 + relX, 60 + relZ, 5, 0, Math.PI*2); ctx.fill();
-        }
-
-        function gameOver(){if(gameEnded)return;gameEnded=true;isPlaying=false;clearInterval(gameTimerInterval);const earned=Math.floor(gameTime/10);if(gameTime>bestTime){bestTime=gameTime;localStorage.setItem('br_best',bestTime)}saveData();document.getElementById('lobby-best').innerText=formatTime(bestTime);document.getElementById('game-best').innerText=formatTime(bestTime);document.getElementById('gameover-summary').textContent=`생존 시간 ${formatTime(gameTime)} · 이번 판 획득 코인 ${earned}개\n최고 기록 ${formatTime(bestTime)}`;document.getElementById('gameover-ui').style.display='grid';if(document.pointerLockElement)document.exitPointerLock();moveForward=moveBackward=moveLeft=moveRight=false;moveX=moveY=0}
-        document.getElementById('retry-btn').addEventListener('click',()=>location.reload());document.getElementById('return-btn').addEventListener('click',()=>location.href='/');
-        function setupMobileControls(){const area=document.getElementById('joystick-area'),stick=document.getElementById('joystick-stick');if(!area||!stick)return;let pointerId=null;const update=e=>{const r=area.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let dx=e.clientX-cx,dy=e.clientY-cy;const max=r.width*.34,len=Math.hypot(dx,dy);if(len>max){dx=dx/len*max;dy=dy/len*max}moveX=dx/max;moveY=dy/max;stick.style.transform=`translate(${dx}px,${dy}px)`};area.addEventListener('pointerdown',e=>{pointerId=e.pointerId;area.setPointerCapture(pointerId);update(e)});area.addEventListener('pointermove',e=>{if(e.pointerId===pointerId)update(e)});const release=e=>{if(e.pointerId!==pointerId)return;pointerId=null;moveX=moveY=0;stick.style.transform='translate(0,0)'};area.addEventListener('pointerup',release);area.addEventListener('pointercancel',release);area.addEventListener('lostpointercapture',release);const canvas=renderer.domElement;let lookId=null,lastX=0,lastY=0;canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){lookId=e.pointerId;lastX=e.clientX;lastY=e.clientY;canvas.setPointerCapture(lookId)}});canvas.addEventListener('pointermove',e=>{if(e.pointerId!==lookId)return;const dx=e.clientX-lastX,dy=e.clientY-lastY;lastX=e.clientX;lastY=e.clientY;yaw-=dx*.004;pitch=Math.max(-1.15,Math.min(1.15,pitch-dy*.004));camera.rotation.set(pitch,yaw,0,'YXZ')});const stop=e=>{if(e.pointerId===lookId)lookId=null};canvas.addEventListener('pointerup',stop);canvas.addEventListener('pointercancel',stop)}
-    </script>
-  <script src="/game/js/game-shell.js" defer></script>
+<div id="lobby-ui">
+  <header class="lobby-head"><div class="brand">BACKROOMS</div><div class="currency">◈ <span id="lobby-coins">0</span> COINS</div></header>
+  <main class="lobby-center">
+    <section class="intro"><div style="color:#c5aa5d;font-weight:900;letter-spacing:.2em">NO EXIT. NO MAP. NO MERCY.</div><h1>끝없이 이어지는<br>노란 악몽.</h1><p>벽 너머로 도망칠 수 없다. 추격자는 네가 멈추길 기다리지 않는다. 숨이 차면 느려지고, 소리를 내면 들킨다. 살아남아라.</p><div class="warning">WASD 이동 · 마우스 시점 · Shift 달리기 · Space 스킬<br>모바일은 왼쪽 조이스틱, 오른쪽 버튼을 사용해.</div></section>
+    <section class="class-list" id="shop-list"></section>
+  </main>
+  <footer class="lobby-foot"><div><div class="best-label">최고 생존 기록</div><div class="best-value" id="lobby-best">00:00</div></div><button class="btn" id="start-btn">악몽에 들어가기 →</button></footer>
+</div>
+<div id="game-hud">
+  <div class="hud-top">
+    <div class="hud-panel"><div class="hud-label">SURVIVAL TIME</div><div class="hud-number" id="game-timer">00:00</div><div class="hud-label" style="margin-top:8px">STAMINA</div><div class="meter"><i id="stamina-fill"></i></div></div>
+    <div class="hud-panel hud-right"><div class="hud-label">COINS / DISTANCE</div><div class="hud-number"><span id="game-coins">0</span></div><div class="hud-label" id="distance-label">SECTOR 0 : 0</div><div class="hud-label" style="margin-top:8px">FEAR</div><div class="meter" id="fear-bar"><i id="fear-fill"></i></div></div>
+  </div>
+  <div id="crosshair"></div>
+</div>
+<div id="mobile-controls"><div id="joystick-area"><div id="joystick-stick"></div></div><div class="mobile-actions"><button id="sprint-btn">RUN</button><button id="skill-btn">SKILL</button></div></div>
+<div id="vignette"></div><div id="glitch-overlay"></div><div id="danger-flash"></div>
+<div id="gameover-ui"><div class="result-card"><h2>YOU WERE FOUND.</h2><p id="gameover-summary"></p><div class="result-actions"><button class="btn" id="retry-btn">다시 도전</button><button class="btn secondary" id="return-btn">로비로</button></div></div></div>
+<div id="toast"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+'use strict';
+const CLASSES=[
+{id:'runner',name:'스프린터',price:0,desc:'4초 동안 폭발적인 속도로 질주한다.',cd:16},
+{id:'stunner',name:'섬광탄',price:45,desc:'추격자를 2.8초 동안 기절시킨다.',cd:24},
+{id:'teleport',name:'균열 도약',price:90,desc:'바라보는 방향으로 짧게 순간 도약한다.',cd:32}
+];
+let coins=Math.max(0,Number(localStorage.getItem('br_coins'))||0);
+let bestTime=Math.max(0,Number(localStorage.getItem('br_best'))||0);
+let unlockedClasses=[];try{unlockedClasses=JSON.parse(localStorage.getItem('br_classes')||'["runner"]')}catch(e){unlockedClasses=['runner']}
+let selectedClass=localStorage.getItem('br_selected')||'runner';
+if(!unlockedClasses.includes('runner'))unlockedClasses.push('runner');
+let scene,camera,renderer,monster,monsterMaterial,hunters=[];
+let isPlaying=false,gameEnded=false,gameTime=0,lastFrameTime=0;
+let yaw=0,pitch=0,moveX=0,moveY=0,keys={},sprinting=false,stamina=100,skillReady=true,stunUntil=0,speedUntil=0;
+let chunks=new Map(),wallColliders=[],lastChunkUpdate='',toastTimer=null,audioCtx=null,heartbeatAt=0,footstepAt=0,monsterLastMove=0;
+const CHUNK=48,WALL_H=4.4,PLAYER_R=.42;
+const $=id=>document.getElementById(id);
+function fmt(s){return Math.floor(s/60).toString().padStart(2,'0')+':'+Math.floor(s%60).toString().padStart(2,'0')}
+function save(){localStorage.setItem('br_coins',String(coins));localStorage.setItem('br_best',String(bestTime));localStorage.setItem('br_classes',JSON.stringify(unlockedClasses));localStorage.setItem('br_selected',selectedClass)}
+function toast(msg){$('toast').textContent=msg;$('toast').style.opacity='1';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.opacity='0',1800)}
+function updateLobby(){ $('lobby-coins').textContent=coins.toLocaleString('ko-KR');$('lobby-best').textContent=fmt(bestTime);$('shop-list').innerHTML='';CLASSES.forEach(c=>{const owned=unlockedClasses.includes(c.id),el=document.createElement('article');el.className='class-card'+(selectedClass===c.id?' selected':'');el.innerHTML='<div><div class="class-name">'+c.name+'</div><div class="class-desc">'+c.desc+'</div></div><div class="class-price">'+(owned?(selectedClass===c.id?'EQUIPPED':'보유중'):'◈ '+c.price)+'</div>';el.addEventListener('click',()=>{if(owned){selectedClass=c.id;save();updateLobby()}else if(coins>=c.price){coins-=c.price;unlockedClasses.push(c.id);selectedClass=c.id;save();updateLobby();toast(c.name+' 클래스 해금!')}else toast('코인이 부족해!')});$('shop-list').appendChild(el)})}
+function rng(seed){let x=seed|0;return()=>{x^=x<<13;x^=x>>>17;x^=x<<5;return(x>>>0)/4294967296}}
+function hash2(x,z){let h=Math.imul(x|0,374761393)+Math.imul(z|0,668265263);h=Math.imul(h^(h>>>13),1274126177);return(h^(h>>>16))|0}
+function disposeChunk(key){const c=chunks.get(key);if(!c)return;c.group.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material&&o.material!==wallMaterial&&o.material!==floorMaterial&&o.material!==ceilingMaterial)o.material.dispose()});scene.remove(c.group);chunks.delete(key)}
+let wallMaterial,floorMaterial,ceilingMaterial,lightMaterial;
+function patternTexture(base,kind){const c=document.createElement('canvas');c.width=512;c.height=512;const x=c.getContext('2d');x.fillStyle=base;x.fillRect(0,0,512,512);if(kind==='wall'){for(let i=0;i<8;i++){x.fillStyle=i%2?'#d1c47b18':'#4d45241b';x.fillRect(i*64,0,30,512)}for(let i=0;i<850;i++){x.fillStyle=Math.random()>.5?'#433b2118':'#f5e7a51c';x.fillRect(Math.random()*512,Math.random()*512,1+Math.random()*3,1+Math.random()*5)}}else if(kind==='floor'){for(let i=0;i<5000;i++){x.fillStyle=Math.random()>.5?'#c4b98512':'#09090620';x.fillRect(Math.random()*512,Math.random()*512,1+Math.random()*2,1+Math.random()*2)}}else{for(let i=0;i<8;i++){x.strokeStyle='#35311f55';x.lineWidth=2;x.strokeRect(i%4*128+2,Math.floor(i/4)*256+2,124,252)}for(let i=0;i<180;i++){x.fillStyle='#fff1b51a';x.fillRect(Math.random()*512,Math.random()*512,2,2)}}const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(2,2);t.encoding=THREE.sRGBEncoding;return t;}
+function makeChunk(cx,cz){
+ const key=cx+','+cz;if(chunks.has(key))return;
+ const group=new THREE.Group(),colliders=[],seed=hash2(cx,cz),random=rng(seed);
+ const floor=new THREE.Mesh(new THREE.PlaneGeometry(CHUNK,CHUNK),floorMaterial);floor.rotation.x=-Math.PI/2;floor.position.set(cx*CHUNK,0,cz*CHUNK);group.add(floor);
+ const ceiling=new THREE.Mesh(new THREE.PlaneGeometry(CHUNK,CHUNK),ceilingMaterial);ceiling.rotation.x=Math.PI/2;ceiling.position.set(cx*CHUNK,WALL_H,cz*CHUNK);group.add(ceiling);
+ // Procedural wall segments: every chunk has multiple open routes and no outer boundary.
+ for(let i=0;i<17;i++){
+   const vertical=random()>.5,len=5+random()*10,thick=.42;
+   const x=cx*CHUNK+(random()-.5)*(CHUNK-5),z=cz*CHUNK+(random()-.5)*(CHUNK-5);
+   if(cx===0&&cz===0&&Math.hypot(x,z)<10)continue;
+   const w=vertical?thick:len,d=vertical?len:thick;
+   const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,WALL_H,d),wallMaterial);mesh.position.set(x,WALL_H/2,z);group.add(mesh);
+   colliders.push({minX:x-w/2,maxX:x+w/2,minZ:z-d/2,maxZ:z+d/2});
+ }
+ // Fluorescent ceiling fixtures give the rooms depth without heavy real-time lighting.
+ for(let i=0;i<3;i++){const x=cx*CHUNK+(random()-.5)*36,z=cz*CHUNK+(random()-.5)*36;const lamp=new THREE.Mesh(new THREE.BoxGeometry(2.2,.08,.55),lightMaterial);lamp.position.set(x,WALL_H-.08,z);group.add(lamp)}
+ scene.add(group);chunks.set(key,{group,colliders});wallColliders.push(...colliders);
+}
+function updateChunks(){const cx=Math.floor(camera.position.x/CHUNK),cz=Math.floor(camera.position.z/CHUNK),key=cx+','+cz;if(key===lastChunkUpdate)return;lastChunkUpdate=key;
+ const needed=new Set();for(let x=cx-2;x<=cx+2;x++)for(let z=cz-2;z<=cz+2;z++){const k=x+','+z;needed.add(k);makeChunk(x,z)}
+ for(const [k,c] of chunks){if(!needed.has(k)){scene.remove(c.group);c.group.traverse(o=>{if(o.geometry)o.geometry.dispose()});chunks.delete(k)}}
+ wallColliders=[];for(const c of chunks.values())wallColliders.push(...c.colliders);
+}
+function blocked(x,z,r){for(const b of wallColliders){const px=Math.max(b.minX,Math.min(x,b.maxX)),pz=Math.max(b.minZ,Math.min(z,b.maxZ));const dx=x-px,dz=z-pz;if(dx*dx+dz*dz<r*r)return true}return false}
+function moveEntity(pos,dx,dz,r){const nx=pos.x+dx,nz=pos.z+dz;if(!blocked(nx,pos.z,r))pos.x=nx;if(!blocked(pos.x,nz,r))pos.z=nz}
+function buildMonster(){const c=document.createElement('canvas');c.width=256;c.height=320;const g=c.getContext('2d');const grad=g.createRadialGradient(128,120,10,128,160,150);grad.addColorStop(0,'#39342a');grad.addColorStop(1,'#030303');g.fillStyle=grad;g.beginPath();g.ellipse(128,166,76,145,0,0,Math.PI*2);g.fill();g.fillStyle='#d6c98c';g.shadowColor='#f0d58a';g.shadowBlur=22;g.beginPath();g.ellipse(92,112,21,12,0,0,Math.PI*2);g.ellipse(164,112,21,12,0,0,Math.PI*2);g.fill();g.shadowBlur=0;g.fillStyle='#070707';g.beginPath();g.arc(92,112,6,0,Math.PI*2);g.arc(164,112,6,0,Math.PI*2);g.fill();g.fillStyle='#8c1717';g.beginPath();g.ellipse(128,210,37,23,0,0,Math.PI);g.fill();g.strokeStyle='#ddd0b2';g.lineWidth=5;for(let i=0;i<7;i++){g.beginPath();g.moveTo(99+i*9,210);g.lineTo(102+i*9,225);g.stroke()}const tex=new THREE.CanvasTexture(c);monsterMaterial=new THREE.SpriteMaterial({map:tex,transparent:true});monster=new THREE.Sprite(monsterMaterial);monster.scale.set(2.4,3.1,1);monster.position.set(0,1.55,-24);scene.add(monster);hunters=[monster]}
+function spawnHunter(){const a=Math.random()*Math.PI*2,d=22+Math.random()*7,h=new THREE.Sprite(monsterMaterial);h.scale.set(2.4,3.1,1);h.position.set(camera.position.x+Math.cos(a)*d,1.55,camera.position.z+Math.sin(a)*d);scene.add(h);hunters.push(h);toast('⚠ 무언가 더 나타났다. 발소리가 두 개다.')}
+function init3D(){scene=new THREE.Scene();scene.background=new THREE.Color(0x17160e);scene.fog=new THREE.FogExp2(0x77704b,.018);camera=new THREE.PerspectiveCamera(76,innerWidth/innerHeight,.08,500);camera.position.set(0,1.65,0);camera.rotation.order='YXZ';
+ renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));renderer.setSize(innerWidth,innerHeight);renderer.domElement.className='backroom-renderer';document.body.insertBefore(renderer.domElement,$('vignette'));renderer.domElement.addEventListener('click',()=>{if(isPlaying&&!('ontouchstart'in window)&&document.pointerLockElement!==renderer.domElement)renderer.domElement.requestPointerLock()});
+ wallMaterial=new THREE.MeshStandardMaterial({map:patternTexture('#b5a75f','wall'),roughness:.98});floorMaterial=new THREE.MeshStandardMaterial({map:patternTexture('#625b3b','floor'),roughness:1});ceilingMaterial=new THREE.MeshStandardMaterial({map:patternTexture('#89815c','ceiling'),roughness:1,side:THREE.DoubleSide});lightMaterial=new THREE.MeshBasicMaterial({color:0xffe7a1});
+ scene.add(new THREE.HemisphereLight(0xd6c58a,0x17150c,.9));const ambient=new THREE.AmbientLight(0x8b8050,.34);scene.add(ambient);
+ const lamp=new THREE.PointLight(0xffe6a6,1.3,18);lamp.position.set(0,3.6,0);camera.add(lamp);scene.add(camera);
+ makeChunk(0,0);updateChunks();buildMonster();const a=Math.random()*Math.PI*2;monster.position.set(Math.cos(a)*23,1.55,Math.sin(a)*23);hunters=[monster];
+}
+function startGame(){if(!window.THREE){toast('3D 엔진을 불러오지 못했어.');return} $('lobby-ui').style.display='none';$('game-hud').style.display='block';$('mobile-controls').style.display=('ontouchstart'in window)?'flex':'none';$('gameover-ui').style.display='none';if(renderer){renderer.dispose();renderer.domElement.remove()}chunks.clear();wallColliders=[];lastChunkUpdate='';keys={};moveX=moveY=0;sprinting=false;stamina=100;gameTime=0;gameEnded=false;skillReady=true;stunUntil=0;speedUntil=0;yaw=0;pitch=0;init3D();isPlaying=true;lastFrameTime=performance.now();$('game-coins').textContent=coins;$('game-timer').textContent='00:00';$('stamina-fill').style.width='100%';$('fear-fill').style.width='0%';if(!('ontouchstart'in window)&&renderer.domElement.requestPointerLock)renderer.domElement.requestPointerLock();requestAnimationFrame(loop)}
+function trySkill(){if(!isPlaying||!skillReady)return;skillReady=false;const c=CLASSES.find(x=>x.id===selectedClass)||CLASSES[0];if(c.id==='runner')speedUntil=performance.now()+4000;else if(c.id==='stunner')stunUntil=performance.now()+2800;else{const dir=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));for(let i=0;i<9;i++){const nx=camera.position.x+dir.x*1.25,nz=camera.position.z+dir.z*1.25;if(blocked(nx,nz,PLAYER_R))break;camera.position.x=nx;camera.position.z=nz}}
+ toast(c.name+' 사용!');setTimeout(()=>{skillReady=true},c.cd*1000)}
+function monsterMove(dt,now){if(now<stunUntil)return 999;let nearest=Infinity;hunters.forEach((hunter,index)=>{const dx=camera.position.x-hunter.position.x,dz=camera.position.z-hunter.position.z,dist=Math.hypot(dx,dz)||1;nearest=Math.min(nearest,dist);const speed=4.05+Math.min(1.9,gameTime/120*1.9)+index*.28,vx=dx/dist*speed*dt,vz=dz/dist*speed*dt,oldX=hunter.position.x,oldZ=hunter.position.z;moveEntity(hunter.position,vx,vz,.48);if(Math.hypot(hunter.position.x-oldX,hunter.position.z-oldZ)<.001){for(const a of [Math.PI/3,-Math.PI/3,Math.PI/2,-Math.PI/2,Math.PI]){const rx=(Math.cos(a)*dx-Math.sin(a)*dz)/dist*speed*dt,rz=(Math.sin(a)*dx+Math.cos(a)*dz)/dist*speed*dt;if(!blocked(hunter.position.x+rx,hunter.position.z+rz,.48)){hunter.position.x+=rx;hunter.position.z+=rz;break}}}hunter.position.y=1.55+Math.sin(now*.006+index)*.08});monsterLastMove=now;return nearest}
+function loop(now){if(!isPlaying)return;requestAnimationFrame(loop);const dt=Math.min(.045,(now-lastFrameTime)/1000||0);lastFrameTime=now;gameTime+=dt;updateChunks();
+ const forward=(keys.w||keys.ArrowUp?1:0)-(keys.s||keys.ArrowDown?1:0)-moveY;
+ const side=(keys.d||keys.ArrowRight?1:0)-(keys.a||keys.ArrowLeft?1:0)+moveX;
+ let fx=-Math.sin(yaw),fz=-Math.cos(yaw),rx=Math.cos(yaw),rz=-Math.sin(yaw);let vx=fx*forward+rx*side,vz=fz*forward+rz*side;const mag=Math.hypot(vx,vz);if(mag>1){vx/=mag;vz/=mag}
+ const wantsRun=!!(keys.Shift||sprinting)&&mag>.1&&stamina>0;const boost=now<speedUntil?1.7:1;const speed=(wantsRun?7.35:4.35)*boost;moveEntity(camera.position,vx*speed*dt,vz*speed*dt,PLAYER_R);
+ if(wantsRun)stamina=Math.max(0,stamina-25*dt);else stamina=Math.min(100,stamina+15*dt);
+ camera.position.y=1.65+Math.sin(now*.009)*.012;camera.rotation.set(pitch,yaw,0,'YXZ');
+ if(gameTime>65&&hunters.length===1)spawnHunter();if(gameTime>145&&hunters.length===2)spawnHunter();const dist=monsterMove(dt,now);const fear=Math.max(0,Math.min(100,(1-dist/19)*100));$('fear-fill').style.width=fear+'%';$('stamina-fill').style.width=stamina+'%';$('game-timer').textContent=fmt(Math.floor(gameTime));$('distance-label').textContent='SECTOR '+Math.floor(camera.position.x/CHUNK)+' : '+Math.floor(camera.position.z/CHUNK);
+ const intensity=Math.max(0,1-dist/16);$('glitch-overlay').style.opacity=String(intensity*.45);$('danger-flash').style.borderWidth=(intensity*18)+'px';$('vignette').style.opacity=String(.55+intensity*.4);
+ if(dist<1.12){endGame();return}
+ if(Math.floor(gameTime)%15===0&&Math.floor(gameTime)>0&&Math.floor(gameTime)!==Math.floor(gameTime-dt)){coins+=1;save();$('game-coins').textContent=coins}
+ if(mag>.1&&now-footstepAt>(wantsRun?310:520)){footstepAt=now;playTone(wantsRun?75:48,.035,.025)}
+ if(dist<13&&now-heartbeatAt>Math.max(260,900-dist*40)){heartbeatAt=now;playTone(48,.12,.055)}
+ renderer.render(scene,camera)}
+function playTone(freq,duration,volume){try{audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==='suspended')audioCtx.resume();const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type='sine';o.frequency.value=freq;g.gain.setValueAtTime(volume,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+duration);o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+duration)}catch(e){}}
+function endGame(){if(gameEnded)return;gameEnded=true;isPlaying=false;if(document.pointerLockElement)document.exitPointerLock();const survived=Math.floor(gameTime),earned=Math.floor(survived/15);coins+=earned;if(survived>bestTime)bestTime=survived;save();updateLobby();$('gameover-summary').textContent='생존 시간  '+fmt(survived)+'\\n획득 코인  +'+earned+'\\n최고 기록  '+fmt(bestTime)+'\\n\\n이번보다 더 깊은 구역까지 갈 수 있을까?';$('gameover-ui').style.display='grid';playTone(34,.8,.12)}
+function onMouse(e){if(!isPlaying||document.pointerLockElement!==renderer.domElement)return;yaw-=e.movementX*.0022;pitch=Math.max(-1.15,Math.min(1.15,pitch-e.movementY*.0022))}
+function onResize(){if(!camera||!renderer)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}
+function setupMobile(){const area=$('joystick-area'),stick=$('joystick-stick');let joy=null;const update=e=>{const r=area.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),max=r.width*.34,len=Math.hypot(dx,dy),k=len>max?max/len:1;moveX=dx*k/max;moveY=dy*k/max;stick.style.transform='translate('+dx*k+'px,'+dy*k+'px)'};area.addEventListener('pointerdown',e=>{joy=e.pointerId;area.setPointerCapture(joy);update(e)});area.addEventListener('pointermove',e=>{if(e.pointerId===joy)update(e)});const release=e=>{if(e.pointerId!==joy)return;joy=null;moveX=moveY=0;stick.style.transform='translate(0,0)'};area.addEventListener('pointerup',release);area.addEventListener('pointercancel',release);
+ let look=null,lx=0,ly=0;document.addEventListener('pointerdown',e=>{if(!isPlaying||e.pointerType!=='touch'||e.target.closest('#mobile-controls'))return;look=e.pointerId;lx=e.clientX;ly=e.clientY});document.addEventListener('pointermove',e=>{if(e.pointerId!==look)return;yaw-=(e.clientX-lx)*.004;pitch=Math.max(-1.15,Math.min(1.15,pitch-(e.clientY-ly)*.004));lx=e.clientX;ly=e.clientY});const stop=e=>{if(e.pointerId===look)look=null};document.addEventListener('pointerup',stop);document.addEventListener('pointercancel',stop);
+ $('sprint-btn').addEventListener('pointerdown',e=>{e.preventDefault();sprinting=true});['pointerup','pointercancel','pointerleave'].forEach(t=>$('sprint-btn').addEventListener(t,()=>sprinting=false));$('skill-btn').addEventListener('click',trySkill)}
+window.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();keys[e.key===' '? 'Space':e.key]=true;if(e.code==='Space')trySkill()});window.addEventListener('keyup',e=>{keys[e.key===' '? 'Space':e.key]=false});window.addEventListener('blur',()=>{keys={};sprinting=false;moveX=moveY=0});window.addEventListener('mousemove',onMouse);window.addEventListener('resize',onResize);$('start-btn').addEventListener('click',startGame);$('retry-btn').addEventListener('click',startGame);$('return-btn').addEventListener('click',()=>{if(renderer){renderer.dispose();renderer.domElement.remove();renderer=null}chunks.clear();$('gameover-ui').style.display='none';$('game-hud').style.display='none';$('lobby-ui').style.display='flex';updateLobby()});$('skill-btn').addEventListener('click',trySkill);document.addEventListener('contextmenu',e=>{if(isPlaying){e.preventDefault();trySkill()}});setupMobile();updateLobby();
+</script>
+<script src="/game/js/game-shell.js" defer></script>
 </body>
 </html>
