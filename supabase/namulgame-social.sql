@@ -106,3 +106,105 @@ begin
 end; $$;
 revoke all on function public.claim_my_mission(text) from public;
 grant execute on function public.claim_my_mission(text) to authenticated;
+
+
+-- Namul Coins economy and avatar customization
+alter table public.profiles add column if not exists namul_coins bigint not null default 0 check(namul_coins>=0);
+alter table public.profiles add column if not exists profile_image_id text not null default 'portrait_01';
+alter table public.profiles add column if not exists equipped_avatar jsonb not null default '{"body":"body_basic","head":"head_basic","outfit":"outfit_basic","accessory":null}'::jsonb;
+
+create table if not exists public.avatar_items (
+ item_id text primary key,
+ item_name text not null,
+ category text not null check(category in ('body','head','outfit','accessory')),
+ price bigint not null check(price>=0),
+ asset_key text not null,
+ rarity text not null default 'common',
+ enabled boolean not null default true
+);
+alter table public.avatar_items enable row level security;
+grant select on public.avatar_items to authenticated;
+drop policy if exists "avatar_items_read_enabled" on public.avatar_items;
+create policy "avatar_items_read_enabled" on public.avatar_items for select to authenticated using(enabled=true);
+
+create table if not exists public.user_avatar_items (
+ user_id uuid not null references auth.users(id) on delete cascade,
+ item_id text not null references public.avatar_items(item_id),
+ purchased_at timestamptz not null default now(),
+ primary key(user_id,item_id)
+);
+alter table public.user_avatar_items enable row level security;
+grant select on public.user_avatar_items to authenticated;
+drop policy if exists "user_avatar_items_read_own" on public.user_avatar_items;
+create policy "user_avatar_items_read_own" on public.user_avatar_items for select to authenticated using(auth.uid()=user_id);
+
+create table if not exists public.namul_coin_ledger (
+ id bigint generated always as identity primary key,
+ user_id uuid not null references auth.users(id) on delete cascade,
+ amount bigint not null,
+ reason text not null,
+ reference_id text,
+ created_at timestamptz not null default now()
+);
+alter table public.namul_coin_ledger enable row level security;
+grant select on public.namul_coin_ledger to authenticated;
+drop policy if exists "coin_ledger_read_own" on public.namul_coin_ledger;
+create policy "coin_ledger_read_own" on public.namul_coin_ledger for select to authenticated using(auth.uid()=user_id);
+
+insert into public.avatar_items(item_id,item_name,category,price,asset_key,rarity) values
+('body_basic','기본 몸','body',0,'body_basic','common'),
+('head_basic','기본 머리','head',0,'head_basic','common'),
+('outfit_basic','기본 의상','outfit',0,'outfit_basic','common'),
+('hat_leaf','새싹 모자','accessory',250,'hat_leaf','common'),
+('hat_mushroom','버섯 모자','accessory',450,'hat_mushroom','rare'),
+('backpack_carrot','당근 가방','accessory',600,'backpack_carrot','rare'),
+('outfit_farmer','꼬마 농부 의상','outfit',800,'outfit_farmer','rare'),
+('outfit_sky','하늘 탐험가 의상','outfit',1200,'outfit_sky','epic'),
+('crown_golden','황금 왕관','accessory',2500,'crown_golden','legendary')
+on conflict(item_id) do nothing;
+
+insert into public.user_avatar_items(user_id,item_id)
+select p.user_id,v.item_id from public.profiles p
+cross join (values('body_basic'),('head_basic'),('outfit_basic')) v(item_id)
+on conflict do nothing;
+
+create or replace function public.purchase_avatar_item(p_item_id text)
+returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
+declare v_price bigint; v_balance bigint;
+begin
+ if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+ select price into v_price from public.avatar_items where item_id=p_item_id and enabled=true;
+ if not found then raise exception 'ITEM_NOT_FOUND'; end if;
+ if exists(select 1 from public.user_avatar_items where user_id=auth.uid() and item_id=p_item_id) then
+  raise exception 'ALREADY_OWNED';
+ end if;
+ select namul_coins into v_balance from public.profiles where user_id=auth.uid() for update;
+ if v_balance < v_price then raise exception 'NOT_ENOUGH_COINS'; end if;
+ update public.profiles set namul_coins=namul_coins-v_price,updated_at=now() where user_id=auth.uid() returning namul_coins into v_balance;
+ insert into public.user_avatar_items(user_id,item_id) values(auth.uid(),p_item_id);
+ insert into public.namul_coin_ledger(user_id,amount,reason,reference_id) values(auth.uid(),-v_price,'avatar_purchase',p_item_id);
+ return jsonb_build_object('ok',true,'balance',v_balance,'item_id',p_item_id);
+end; $$;
+revoke all on function public.purchase_avatar_item(text) from public;
+grant execute on function public.purchase_avatar_item(text) to authenticated;
+
+create or replace function public.claim_my_mission(p_mission_id text)
+returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
+declare v_required integer; v_rows integer; v_balance bigint; v_reward bigint:=100;
+begin
+ if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+ v_required:=case p_mission_id when 'play' then 1 when 'visit' then 2 when 'farm' then 1 else null end;
+ if v_required is null then raise exception 'INVALID_MISSION'; end if;
+ update public.user_missions set claimed=true,updated_at=now()
+ where user_id=auth.uid() and mission_date=(now() at time zone 'Asia/Seoul')::date
+ and mission_id=p_mission_id and progress>=v_required and claimed=false;
+ get diagnostics v_rows=row_count;
+ if v_rows=0 then raise exception 'MISSION_NOT_READY_OR_CLAIMED'; end if;
+ update public.profiles set namul_coins=namul_coins+v_reward,updated_at=now()
+ where user_id=auth.uid() returning namul_coins into v_balance;
+ insert into public.namul_coin_ledger(user_id,amount,reason,reference_id)
+ values(auth.uid(),v_reward,'daily_mission',p_mission_id);
+ return jsonb_build_object('ok',true,'balance',v_balance,'reward',v_reward);
+end; $$;
+revoke all on function public.claim_my_mission(text) from public;
+grant execute on function public.claim_my_mission(text) to authenticated;
