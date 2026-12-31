@@ -175,3 +175,88 @@ begin
 end; $$;
 revoke all on function public.namul_admin_recent_coin_history() from public;
 grant execute on function public.namul_admin_recent_coin_history() to authenticated;
+
+-- Extended admin operations: searchable members, notice management, admin roles and audit log
+create table if not exists public.namul_admin_audit (
+ id bigint generated always as identity primary key,
+ actor_id uuid references auth.users(id) on delete set null,
+ action text not null,
+ target_user_id uuid references auth.users(id) on delete set null,
+ details jsonb not null default '{}'::jsonb,
+ created_at timestamptz not null default now()
+);
+alter table public.namul_admin_audit enable row level security;
+revoke all on public.namul_admin_audit from anon,authenticated;
+
+create or replace function public.namul_admin_search_users(p_query text default null)
+returns table(user_id uuid,nickname text,coins bigint,banned boolean,ban_reason text,is_admin boolean)
+language plpgsql security definer set search_path=public,pg_temp as $$
+declare q text:=lower(btrim(coalesce(p_query,'')));
+begin
+ if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+ return query
+ select p.user_id,p.nickname,p.namul_coins,coalesce(m.banned,false),m.reason,
+ exists(select 1 from public.namul_admins a where a.user_id=p.user_id)
+ from public.profiles p
+ left join public.namul_user_moderation m on m.user_id=p.user_id
+ where q='' or lower(coalesce(p.nickname,'')) like '%'||q||'%' or p.user_id::text like '%'||q||'%'
+ order by p.updated_at desc limit 200;
+end; $$;
+revoke all on function public.namul_admin_search_users(text) from public;
+grant execute on function public.namul_admin_search_users(text) to authenticated;
+
+create or replace function public.namul_admin_manage_role(p_user_id uuid,p_make_admin boolean)
+returns void language plpgsql security definer set search_path=public,pg_temp as $$
+declare n integer;
+begin
+ if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+ if p_user_id is null then raise exception 'USER_NOT_FOUND'; end if;
+ if p_user_id=auth.uid() and not p_make_admin then raise exception 'CANNOT_REMOVE_SELF'; end if;
+ if not exists(select 1 from public.profiles where user_id=p_user_id) then raise exception 'USER_NOT_FOUND'; end if;
+ if p_make_admin then
+  insert into public.namul_admins(user_id) values(p_user_id) on conflict do nothing;
+ else
+  select count(*) into n from public.namul_admins;
+  if n<=1 then raise exception 'CANNOT_REMOVE_LAST_ADMIN'; end if;
+  delete from public.namul_admins where user_id=p_user_id;
+ end if;
+ insert into public.namul_admin_audit(actor_id,action,target_user_id,details)
+ values(auth.uid(),case when p_make_admin then 'admin_grant' else 'admin_revoke' end,p_user_id,'{}'::jsonb);
+end; $$;
+revoke all on function public.namul_admin_manage_role(uuid,boolean) from public;
+grant execute on function public.namul_admin_manage_role(uuid,boolean) to authenticated;
+
+create or replace function public.namul_admin_list_notices()
+returns table(id bigint,title text,category text,published boolean,created_at timestamptz)
+language plpgsql security definer set search_path=public,pg_temp as $$
+begin
+ if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+ return query select a.id,a.title,a.category,a.published,a.created_at
+ from public.announcements a order by a.created_at desc limit 100;
+end; $$;
+revoke all on function public.namul_admin_list_notices() from public;
+grant execute on function public.namul_admin_list_notices() to authenticated;
+
+create or replace function public.namul_admin_delete_notice(p_notice_id bigint)
+returns void language plpgsql security definer set search_path=public,pg_temp as $$
+declare t text;
+begin
+ if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+ delete from public.announcements where id=p_notice_id returning title into t;
+ if not found then raise exception 'NOTICE_NOT_FOUND'; end if;
+ insert into public.namul_admin_audit(actor_id,action,details)
+ values(auth.uid(),'notice_delete',jsonb_build_object('notice_id',p_notice_id,'title',t));
+end; $$;
+revoke all on function public.namul_admin_delete_notice(bigint) from public;
+grant execute on function public.namul_admin_delete_notice(bigint) to authenticated;
+
+create or replace function public.namul_admin_audit_log()
+returns table(id bigint,action text,target_user_id uuid,details jsonb,created_at timestamptz)
+language plpgsql security definer set search_path=public,pg_temp as $$
+begin
+ if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+ return query select a.id,a.action,a.target_user_id,a.details,a.created_at
+ from public.namul_admin_audit a order by a.created_at desc limit 100;
+end; $$;
+revoke all on function public.namul_admin_audit_log() from public;
+grant execute on function public.namul_admin_audit_log() to authenticated;
