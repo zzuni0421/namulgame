@@ -43,3 +43,33 @@ Cloudflare Pages 프리뷰 배포에서 OAuth를 시험하려면 해당 프리�
 - OAuth Client Secret이나 Supabase service_role key를 GitHub 코드에 넣지 마세요.
 - OAuth Client Secret은 Supabase Dashboard의 Provider 설정에만 입력합니다.
 - 프런트엔드에는 기존 anon/publishable key만 사용합니다.
+
+## 5. 통합 유저 시스템 설정 (신규)
+
+기존 계정 SQL을 실행한 뒤, Supabase Dashboard → SQL Editor에서
+`supabase/namulgame-social.sql` 전체를 새 쿼리로 붙여 넣고 실행합니다.
+
+추가되는 기능 및 데이터:
+- `profiles`: 아바타, 칭호, XP와 공개 닉네임 프로필
+- `leaderboard_scores`: 점프 게임·나물 줍기·나물 키우기 최고 기록
+- `submit_my_game_score`: 본인 최고 기록을 등록하는 RPC
+- `friend_requests`: 친구 신청 및 수락/거절
+- `user_missions`: 한국 시간 기준 일일 미션 진행·수령 상태
+- `claim_my_mission`: 미션 보상 XP 20점 지급
+- `announcements`: 소식 센터 공지 데이터
+
+### 소식 추가 방법
+Supabase SQL Editor에서 관리자 권한으로 다음 형태의 SQL을 실행하면 소식 센터에 표시됩니다.
+
+```sql
+insert into public.announcements(title, body, category)
+values ('공지 제목', '공지 내용', '공지');
+```
+
+category는 `공지`, `업데이트`, `이벤트` 중 하나를 사용합니다.
+
+### 참고
+- 랭킹 기록은 사용자가 랭킹 탭을 열 때 현재 브라우저의 최고 기록을 제출하고, DB에는 사용자별 최고 기록으로 저장됩니다.
+- 플레이 시간은 기존 게임들이 공통 플레이 시간 데이터를 기록하지 않아 아직 합산하지 않습니다.
+- 미션은 게임 기록/저장 데이터에서 진행도를 계산하며, 보상은 XP 20점입니다.
+- 친구 기능은 닉네임 검색과 신청·수락·거절을 지원합니다.
