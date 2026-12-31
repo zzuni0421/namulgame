@@ -210,10 +210,11 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:6px
     requestAnimationFrame(loop);
   }
 
-  function gameOver(){ running=false; saveBest(); msg.style.display=''; msg.textContent=`게임 오버! 점수 ${score} · 최고 기록 ${bestScore}`; }
+  function gameOver(){ running=false; saveBest(); msg.style.display=''; msg.textContent=`게임 오버! 점수 ${score} · 최고 기록 ${bestScore}`; window.namulClaimGameReward?.("jumpgame"); }
   function triggerEnding(){
     running=false;
     saveBest();
+    window.namulClaimGameReward?.("jumpgame");
     const endDiv = document.createElement("div");
     endDiv.className="ending-screen";
     endDiv.innerHTML=`
