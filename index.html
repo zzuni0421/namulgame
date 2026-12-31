@@ -1,121 +1,62 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ko">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f5f8ef">
-  <title>나물게임 | 초록빛 즐거움이 모이는 곳</title>
-  <meta name="description" content="나물 키우기, 나물 줍기, 점프 게임, 재미있는 테스트까지. 나물게임에서 다양한 웹게임을 즐겨보세요.">
-  <meta name="keywords" content="나물게임, namulgame, 웹게임, 미니게임, 나물 키우기, 나물 줍기">
-  <meta name="author" content="팀 나물게임">
-  <meta name="robots" content="index, follow">
-  <link rel="canonical" href="https://namulgame.pages.dev">
-  <link rel="icon" href="/favicon.ico">
-  <meta property="og:title" content="나물게임 | 초록빛 즐거움이 모이는 곳">
-  <meta property="og:description" content="심심할 때 가볍게 즐기는 나물게임의 다양한 미니게임!">
-  <meta property="og:image" content="https://namulgame.pages.dev/assets/namul.png">
-  <meta property="og:url" content="https://namulgame.pages.dev">
-  <meta property="og:type" content="website">
-  <meta property="og:locale" content="ko_KR">
-  <meta name="twitter:card" content="summary_large_image">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Pretendard:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/style/lobbystyle.css">
-  <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
-  <script src="game/js/lobby.js" defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5f7f4">
+<title>나물게임 — Play a little better</title>
+<meta name="description" content="나물 키우기부터 생존 게임까지, 나물게임에서 오늘의 재미를 찾아보세요.">
+<meta name="keywords" content="나물게임, 웹게임, 미니게임, 나물 키우기, 백룸">
+<meta name="author" content="팀 나물게임">
+<meta name="robots" content="index,follow">
+<link rel="canonical" href="https://namulgame.pages.dev/">
+<meta property="og:title" content="나물게임 — Play a little better">
+<meta property="og:description" content="가볍게 시작해서 오래 즐기는 나만의 게임 공간.">
+<meta property="og:image" content="https://namulgame.pages.dev/assets/namul.png">
+<meta property="og:url" content="https://namulgame.pages.dev/">
+<meta property="og:type" content="website">
+<link rel="icon" href="/favicon.ico">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Pretendard:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/style/lobbystyle.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/game/js/account.js" defer></script>
+<script src="/game/js/lobby.js" defer></script>
 </head>
 <body>
-  <div class="site-shell">
-    <header class="topbar">
-      <a class="brand" href="/" aria-label="나물게임 홈">
-        <span class="brand-mark">🌱</span>
-        <span class="brand-copy"><strong>나물게임</strong><small>NAMUL GAME</small></span>
-      </a>
-      <div class="account-area">
-        <div id="userInfo" class="user-info" aria-live="polite">로그인하면 더 많은 기능을 이용할 수 있어요.</div>
-        <button id="btnOpenLogin" class="account-button" type="button">Google 로그인</button>
-        <button id="btnLogout" class="account-button logout-button" type="button" hidden>로그아웃</button>
-      </div>
-    </header>
-
-    <main>
-      <section class="hero">
-        <div class="hero-copy">
-          <span class="eyebrow"><span class="eyebrow-dot"></span> WELCOME TO NAMUL WORLD</span>
-          <h1>오늘은 어떤<br><span>나물</span>과 놀아볼까?</h1>
-          <p>키우고, 줍고, 도전하고!<br>나물게임에서 초록빛 재미를 찾아보세요.</p>
-          <a class="hero-cta" href="#games">게임 둘러보기 <span aria-hidden="true">→</span></a>
-        </div>
-        <div class="hero-art" aria-hidden="true">
-          <div class="sun-orbit"></div>
-          <div class="hero-leaf leaf-one">🌿</div>
-          <div class="hero-leaf leaf-two">🍀</div>
-          <div class="hero-sprout">🥬</div>
-          <span class="float-chip chip-one">작은 즐거움</span>
-          <span class="float-chip chip-two">매일매일 플레이!</span>
-        </div>
-        <div class="hero-bottom-note"><span>🌼</span> 잠깐 쉬어가도 괜찮아. 오늘도 즐겜!</div>
-      </section>
-
-      <section class="games-section" id="games">
-        <div class="section-heading">
-          <div><span class="section-kicker">PLAY SOMETHING FUN</span><h2>게임 모아보기</h2><p>마음에 드는 게임을 골라 바로 시작해 보세요.</p></div>
-          <span class="game-count"><strong id="visibleCount">8</strong> GAMES</span>
-        </div>
-
-        <div class="toolbar">
-          <label class="search-box"><span aria-hidden="true">⌕</span><input id="gameSearch" type="search" placeholder="게임 이름 검색..." autocomplete="off"><kbd>/</kbd></label>
-          <div class="category-tabs" role="group" aria-label="게임 종류">
-            <button class="category-tab active" data-filter="all" type="button">전체</button>
-            <button class="category-tab" data-filter="simulation" type="button">시뮬레이션</button>
-            <button class="category-tab" data-filter="test" type="button">테스트</button>
-            <button class="category-tab" data-filter="game" type="button">게임</button>
-            <button class="category-tab" data-filter="favorites" type="button">★ 즐겨찾기</button>
-          </div>
-        </div>
-
-        <div class="recent-games" id="recentGames" hidden><div class="recent-heading"><strong>최근 플레이</strong><button type="button" id="clearRecent">기록 지우기</button></div><div class="recent-list" id="recentList"></div></div>
-        <div class="game-grid" id="gameGrid">
-          <a class="game-card featured-card" data-category="simulation" data-name="나물 키우기 방치형" href="/game/html/grownamul.html">
-            <div class="card-visual visual-garden"><span class="visual-emoji">🪴</span><span class="visual-sticker">꾸준히 키우기</span></div>
-            <div class="card-body"><div class="card-meta"><span>시뮬레이션</span><span class="play-arrow">↗</span></div><h3>나물 키우기</h3><p>작은 씨앗부터 나만의 나물 농장까지!</p><span class="card-link">플레이하기 <b>→</b></span></div>
-          </a>
-          <a class="game-card" data-category="simulation" data-name="주식왕 도전" href="/game/html/stock.html">
-            <div class="card-visual visual-stock"><span class="visual-emoji">📈</span><span class="visual-sticker">투자 시뮬레이션</span></div>
-            <div class="card-body"><div class="card-meta"><span>시뮬레이션</span><span class="play-arrow">↗</span></div><h3>주식왕 도전</h3><p>가상 자산으로 투자 감각을 시험해 보세요.</p><span class="card-link">플레이하기 <b>→</b></span></div>
-          </a>
-          <a class="game-card" data-category="simulation" data-name="인터뷰 시뮬레이션" href="/game/html/interview.html">
-            <div class="card-visual visual-interview"><span class="visual-emoji">🎤</span><span class="visual-sticker">상황극</span></div>
-            <div class="card-body"><div class="card-meta"><span>시뮬레이션</span><span class="play-arrow">↗</span></div><h3>인터뷰 시뮬레이션</h3><p>질문에 답하며 나만의 이야기를 만들어 보세요.</p><span class="card-link">플레이하기 <b>→</b></span></div>
-          </a>
-          <a class="game-card" data-category="test" data-name="내가 연예인이라면" href="/game/html/likecelab.html">
-            <div class="card-visual visual-celeb"><span class="visual-emoji">✨</span><span class="visual-sticker">나를 알아보기</span></div>
-            <div class="card-body"><div class="card-meta"><span>테스트</span><span class="play-arrow">↗</span></div><h3>내가 연예인이라면?</h3><p>재미로 알아보는 나의 연예인 캐릭터!</p><span class="card-link">테스트하기 <b>→</b></span></div>
-          </a>
-          <a class="game-card" data-category="test" data-name="나물 유형 테스트" href="/game/html/namultest.html">
-            <div class="card-visual visual-test"><span class="visual-emoji">🌱</span><span class="visual-sticker">성향 테스트</span></div>
-            <div class="card-body"><div class="card-meta"><span>테스트</span><span class="play-arrow">↗</span></div><h3>나물 유형 테스트</h3><p>나는 어떤 나물과 닮았을까요?</p><span class="card-link">테스트하기 <b>→</b></span></div>
-          </a>
-          <a class="game-card" data-category="game" data-name="나물 줍기" href="/game/html/namulcatch.html">
-            <div class="card-visual visual-catch"><span class="visual-emoji">🧺</span><span class="visual-sticker">순발력 도전</span></div>
-            <div class="card-body"><div class="card-meta"><span>게임</span><span class="play-arrow">↗</span></div><h3>나물 줍기</h3><p>화면 속 나물을 빠르게 모아 보세요!</p><span class="card-link">플레이하기 <b>→</b></span></div>
-          </a>
-          <a class="game-card" data-category="game" data-name="점프 게임" href="/game/html/jumpgame.html">
-            <div class="card-visual visual-jump"><span class="visual-emoji">🏃</span><span class="visual-sticker">기록 갱신</span></div>
-            <div class="card-body"><div class="card-meta"><span>게임</span><span class="play-arrow">↗</span></div><h3>점프 게임</h3><p>장애물을 피하고 최고 기록에 도전하세요.</p><span class="card-link">플레이하기 <b>→</b></span></div>
-          </a>
-          <a class="game-card" data-category="game" data-name="백룸 글리치 탈출 백룸즈" href="/game/html/backroom.html"><div class="card-visual visual-backroom"><span class="visual-emoji">🚪</span><span class="visual-sticker">생존 호러</span></div><div class="card-body"><div class="card-meta"><span>게임</span><span class="play-arrow">↗</span></div><h3>백룸: 글리치 탈출</h3><p>미로에서 탈출하고 최고 생존 기록을 세워 보세요.</p><span class="card-link">플레이하기 <b>→</b></span></div></a>
-        </div>
-        <div id="emptyState" class="empty-state" hidden><span>🔎</span><strong>검색 결과가 없어요.</strong><p>다른 이름으로 검색해 보세요.</p></div>
-      </section>
-
-      <section class="community-banner">
-        <div class="banner-icon">💌</div><div><span>HAVE AN IDEA?</span><h2>나물게임에 바라는 점이 있나요?</h2><p>오류 제보와 새로운 아이디어를 들려주세요.</p></div><a href="/board/qna.html" class="banner-link">의견 보내기 <b>→</b></a>
-      </section>
-    </main>
-
-    <footer class="footer"><a class="footer-brand" href="/">🌱 나물게임</a><span>작은 나물처럼, 소소하지만 즐겁게.</span><div class="footer-links"><a href="/license.html">라이선스</a><a href="https://www.youtube.com/@나물게임" target="_blank" rel="noopener noreferrer">YouTube</a><a href="mailto:zzuni0421@naver.com">문의</a></div><small>© 팀 나물게임. All rights reserved.</small></footer>
-  </div>
-</body>
-</html>
+<div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
+<div class="page-wrap">
+<header class="nav glass">
+<a class="brand" href="/" aria-label="나물게임 홈"><span class="brand-symbol"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 33V18M20 23C10 23 6 17 7 8c9-1 15 4 13 15ZM21 18C21 9 27 5 35 6c1 9-5 14-14 12Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 34h16" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></span><span class="brand-text"><b>namulgame</b><small>PLAY A LITTLE BETTER</small></span></a>
+<nav class="nav-links"><a href="#games">게임</a><a href="#recentGames">최근 플레이</a><a href="#community">커뮤니티</a></nav>
+<div id="accountSlot" class="account-slot"><button class="glass-button glass-button-dark" type="button" onclick="document.getElementById('authModal').hidden=false">로그인</button></div>
+</header>
+<main>
+<section class="hero">
+<div class="hero-copy"><div class="eyebrow"><span class="live-dot"></span> YOUR LITTLE GAME UNIVERSE</div><h1>잠깐의 재미가<br><span>하루의 장면</span>이 되도록.</h1><p>키우고, 도전하고, 기록하고.<br>나물게임에서 나만의 플레이를 이어가세요.</p><div class="hero-actions"><a href="#games" class="primary-cta">게임 시작하기 <span>↗</span></a><span class="hero-caption">무료로 바로 플레이 · 설치 필요 없음</span></div></div>
+<div class="hero-visual" aria-hidden="true"><div class="glass-orb orb-back"></div><div class="glass-orb orb-front"></div><div class="hero-art-card"><img src="/assets/namul.png" alt="" loading="eager"><span class="art-label">NAMUL<br>WORLD</span></div><div class="float-panel float-top"><span class="mini-spark">✳</span><span><b>YOUR SPACE</b><small>나만의 게임 기록</small></span></div><div class="float-panel float-bottom"><span class="mini-bars"><i></i><i></i><i></i><i></i></span><span><b>KEEP PLAYING</b><small>오늘도 한 판 더</small></span></div></div>
+<div class="hero-index">01 <span>/</span> EXPLORE</div>
+</section>
+<section class="games-section" id="games">
+<div class="section-top"><div><div class="eyebrow">PICK YOUR NEXT MOMENT</div><h2>무엇을 플레이할까요?</h2><p>기분에 맞는 게임을 골라 바로 시작해 보세요.</p></div><div class="total-games"><b id="visibleCount">8</b><span>AVAILABLE<br>GAMES</span></div></div>
+<div class="game-tools"><label class="search-glass"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg><input id="gameSearch" type="search" placeholder="게임 이름 검색" autocomplete="off"><kbd>/</kbd></label><div class="filter-list" role="group" aria-label="게임 필터"><button class="filter-chip active" data-filter="all" type="button">전체</button><button class="filter-chip" data-filter="simulation" type="button">시뮬레이션</button><button class="filter-chip" data-filter="test" type="button">테스트</button><button class="filter-chip" data-filter="game" type="button">게임</button><button class="filter-chip" data-filter="favorites" type="button">즐겨찾기 <span>☆</span></button></div></div>
+<section class="recent-section" id="recentGames" hidden><div class="subheading"><h3>최근 플레이</h3><button type="button" id="clearRecent">기록 초기화</button></div><div class="recent-list" id="recentList"></div></section>
+<div class="game-grid" id="gameGrid">
+<a class="game-card" data-category="simulation" data-name="나물 키우기 방치형 농장" href="/game/html/grownamul.html"><div class="card-art art-garden"><span class="art-number">01 / GROW</span><div class="art-symbol sprout-symbol">✳</div><span class="art-tag">IDLE · FARMING</span></div><div class="card-content"><div class="card-overline"><span>시뮬레이션</span><span class="arrow-round">↗</span></div><h3>나물 키우기</h3><p>작은 새싹부터 나만의 농장까지.</p><div class="card-bottom"><span>플레이하기</span><span>→</span></div></div></a>
+<a class="game-card" data-category="game" data-name="백룸 무한 생존 호러" href="/game/html/backroom.html"><div class="card-art art-backroom"><span class="art-number">02 / SURVIVE</span><div class="art-symbol door-symbol">▯</div><span class="art-tag">HORROR · SURVIVAL</span></div><div class="card-content"><div class="card-overline"><span>생존 게임</span><span class="arrow-round">↗</span></div><h3>백룸: NEVER END</h3><p>끝없는 미로에서 추격자를 따돌려라.</p><div class="card-bottom"><span>플레이하기</span><span>→</span></div></div></a>
+<a class="game-card" data-category="simulation" data-name="주식왕 도전 투자 시뮬레이션" href="/game/html/stock.html"><div class="card-art art-stock"><span class="art-number">03 / MARKET</span><div class="art-symbol chart-symbol">⌁</div><span class="art-tag">MARKET · STRATEGY</span></div><div class="card-content"><div class="card-overline"><span>시뮬레이션</span><span class="arrow-round">↗</span></div><h3>주식왕 도전</h3><p>가상 자산으로 투자 감각을 시험해요.</p><div class="card-bottom"><span>플레이하기</span><span>→</span></div></div></a>
+<a class="game-card" data-category="simulation" data-name="인터뷰 시뮬레이션" href="/game/html/interview.html"><div class="card-art art-interview"><span class="art-number">04 / TALK</span><div class="art-symbol talk-symbol">◌</div><span class="art-tag">STORY · ROLEPLAY</span></div><div class="card-content"><div class="card-overline"><span>시뮬레이션</span><span class="arrow-round">↗</span></div><h3>인터뷰 시뮬레이션</h3><p>질문에 답하며 나만의 이야기를 만들어요.</p><div class="card-bottom"><span>플레이하기</span><span>→</span></div></div></a>
+<a class="game-card" data-category="test" data-name="내가 연예인이라면 테스트" href="/game/html/likecelab.html"><div class="card-art art-celeb"><span class="art-number">05 / SPOTLIGHT</span><div class="art-symbol star-symbol">✧</div><span class="art-tag">PERSONALITY · TEST</span></div><div class="card-content"><div class="card-overline"><span>테스트</span><span class="arrow-round">↗</span></div><h3>내가 연예인이라면?</h3><p>재미로 알아보는 나의 캐릭터.</p><div class="card-bottom"><span>테스트하기</span><span>→</span></div></div></a>
+<a class="game-card" data-category="test" data-name="나물 유형 성향 테스트" href="/game/html/namultest.html"><div class="card-art art-test"><span class="art-number">06 / DISCOVER</span><div class="art-symbol test-symbol">◉</div><span class="art-tag">PERSONALITY · TEST</span></div><div class="card-content"><div class="card-overline"><span>테스트</span><span class="arrow-round">↗</span></div><h3>나물 유형 테스트</h3><p>나는 어떤 나물과 닮았을까요?</p><div class="card-bottom"><span>테스트하기</span><span>→</span></div></div></a>
+<a class="game-card" data-category="game" data-name="나물 줍기 순발력" href="/game/html/namulcatch.html"><div class="card-art art-catch"><span class="art-number">07 / CATCH</span><div class="art-symbol catch-symbol">⌑</div><span class="art-tag">ARCADE · REFLEX</span></div><div class="card-content"><div class="card-overline"><span>아케이드</span><span class="arrow-round">↗</span></div><h3>나물 줍기</h3><p>빠른 손으로 최고 점수를 노려요.</p><div class="card-bottom"><span>플레이하기</span><span>→</span></div></div></a>
+<a class="game-card" data-category="game" data-name="점프 게임 장애물 도전" href="/game/html/jumpgame.html"><div class="card-art art-jump"><span class="art-number">08 / JUMP</span><div class="art-symbol jump-symbol">↗</div><span class="art-tag">ARCADE · ACTION</span></div><div class="card-content"><div class="card-overline"><span>아케이드</span><span class="arrow-round">↗</span></div><h3>점프 게임</h3><p>장애물을 피하고 기록을 갱신하세요.</p><div class="card-bottom"><span>플레이하기</span><span>→</span></div></div></a>
+</div><div class="empty-state" id="emptyState" hidden><b>검색 결과가 없어요.</b><span>다른 이름으로 다시 찾아보세요.</span></div>
+</section>
+<section class="community glass" id="community"><div class="community-mark">N.</div><div class="community-copy"><span>BUILT WITH PLAYERS</span><h2>나물게임은 함께 만들어집니다.</h2><p>새로운 게임 아이디어나 오류를 알려주세요.</p></div><a href="/board/qna.html" class="community-link">의견 보내기 <span>↗</span></a></section>
+</main>
+<footer class="footer"><a class="footer-brand" href="/">namulgame<span>.</span></a><span>작은 재미를 오래 즐기는 곳.</span><div class="footer-links"><a href="/license.html">라이선스</a><a href="https://github.com/zzuni0421/namulgame" target="_blank" rel="noopener noreferrer">GitHub</a><a href="https://www.youtube.com/@나물게임" target="_blank" rel="noopener noreferrer">YouTube</a><a href="mailto:zzuni0421@naver.com">문의</a></div><small>© 2026 NAMULGAME. ALL RIGHTS RESERVED.</small></footer>
+</main></div>
+<div class="modal-backdrop" id="authModal" hidden aria-hidden="true"><section class="modal glass-modal" role="dialog" aria-modal="true" aria-labelledby="authTitle"><button class="modal-close" type="button" data-close-modal="authModal" aria-label="닫기">×</button><div class="modal-eyebrow">WELCOME BACK</div><h2 id="authTitle">나물게임에 로그인</h2><p>계정을 연결하면 게임 기록을 여러 기기에서 이어서 플레이할 수 있어요.</p><button class="provider-button google-provider" id="authGoogle" type="button"><span class="provider-icon google-icon">G</span>Google로 계속하기</button><button class="provider-button github-provider" id="authGithub" type="button"><span class="provider-icon github-icon">⌘</span>GitHub로 계속하기</button><div class="modal-footnote">로그인 후 나만의 닉네임을 설정할 수 있어요.</div></section></div>
+<div class="modal-backdrop" id="nicknameModal" hidden aria-hidden="true"><section class="modal glass-modal" role="dialog" aria-modal="true" aria-labelledby="nicknameTitle"><div class="modal-eyebrow">ONE LAST STEP</div><h2 id="nicknameTitle">어떤 이름으로 불러드릴까요?</h2><p>나물게임에서 사용할 닉네임을 정해 주세요. 다른 사용자와 중복될 수 없어요.</p><label class="nickname-label" for="nicknameInput">닉네임</label><input id="nicknameInput" class="nickname-input" type="text" maxlength="12" minlength="2" autocomplete="nickname" placeholder="2~12자, 한글·영문·숫자·밑줄"><div class="nickname-hint">특수문자와 공백은 사용할 수 없어요.</div><div class="nickname-error" id="nicknameError" role="status"></div><button class="provider-button nickname-submit" id="saveNickname" type="button">닉네임 저장하고 시작하기</button></section></div>
+</body></html>
