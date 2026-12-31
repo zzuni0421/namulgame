@@ -1,7 +1,7 @@
 (() => {
 "use strict";
 const SUPABASE_URL="https://uetjeezjqkvpherrpreb.supabase.co";
-const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJIUzI1NiIsInR5cCI6IkFub24iLCJpYXQiOjE3NjAwNzYyNjAsImV4cCI6MjA3NTY1MjI2MH0.icCYn-V8ekqk9NKadq7Cls_q8IGtKxZHG7NvDAn7r8w";
+const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVldGplZXpqcWt2cGhlcnJwcmViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjAwNzYyNjAsImV4cCI6MjA3NTY1MjI2MH0.icCYn-V8ekqk9NKadq7Cls_q8IGtKxZHG7NvDAn7r8w";
 const isSaveKey=key=>!!key&&!key.startsWith("sb-")&&key!=="namulToken"&&key!=="__namul_local_change_index";
 let client=null,session=null,profile=null,syncBusy=false,syncPaused=false,syncTimer=0,pollTimer=0;
 const $=id=>document.getElementById(id);
