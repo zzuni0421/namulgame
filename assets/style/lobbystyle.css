@@ -58,3 +58,8 @@
 .coin-plus{color:#4d8a50}.coin-minus{color:#bd6258}
 #adminCoinHistory{max-height:260px}
 @media(max-width:680px){.admin-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-stats b{font-size:15px}}
+
+/* Admin member search, notice manager and audit log */
+#adminMemberSearch{margin:8px 0}
+#adminMemberResults,#adminNoticeList,#adminAuditList{max-height:300px;overflow:auto}
+.namul-admin-grid>section{min-width:0}
