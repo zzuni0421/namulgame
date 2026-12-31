@@ -18,6 +18,8 @@ document.addEventListener("DOMContentLoaded", () => {
   let isHard = false;
   let bestScore = Number(localStorage.getItem("namulcatch-best") || 0);
 
+  window.addEventListener("namul:cloud-save-updated",e=>{if(e.detail?.saveKey==="namulcatch-best"){bestScore=Number(localStorage.getItem("namulcatch-best")||0)}});
+
   function startGame(mode) {
     resetGame();
 
