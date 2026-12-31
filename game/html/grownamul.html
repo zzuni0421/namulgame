@@ -67,7 +67,7 @@ const missionDefs=[
 {id:'buy',name:'농장 확장',desc:'나물을 5개 구매하기',target:5,reward:1200},
 {id:'play',name:'정성스러운 관리',desc:'농장을 10분 동안 돌보기',target:600,reward:1500}
 ];
-let coins=0,plants=[],totalPlaytime=0,startTime=Date.now(),lastTick=Date.now(),prestige=0,upgrades={click:0,production:0,offline:0},discovered=[],dailyProgress={earn:0,buy:0,play:0},claimed=[],missionDate='',coinsEarnedToday=0;
+let coins=0,plants=[],totalPlaytime=0,sessionPlaytime=0,startTime=Date.now(),lastTick=Date.now(),prestige=0,upgrades={click:0,production:0,offline:0},discovered=[],dailyProgress={earn:0,buy:0,play:0},claimed=[],missionDate='',coinsEarnedToday=0;
 let adInterval=null,toastTimer=null,modalAction=null;
 const $=id=>document.getElementById(id);
 const fmt=n=>Math.floor(Math.max(0,n)).toLocaleString('ko-KR');
@@ -115,7 +115,7 @@ function showRoulette(base){$('roulettePopup').style.display='flex';$('spinBtn')
 $('adBtn').onclick=showAdPopup;
 $('saveBtn').onclick=()=>saveGame(true);
 let lastRender=0,gameRewardRequested=false;
-function tick(now){const dt=Math.min(2,(now-lastTick)/1000);lastTick=now;if(missionDate!==dayKey())resetDaily();const income=getProduction()*dt;if(income>0)addCoins(income);totalPlaytime+=dt;dailyProgress.play+=dt;if(totalPlaytime>=300&&!gameRewardRequested&&window.namulClaimGameReward){gameRewardRequested=true;window.namulClaimGameReward("grownamul")}if(now-lastRender>500){render();lastRender=now}requestAnimationFrame(tick)}
+function tick(now){const dt=Math.min(2,(now-lastTick)/1000);lastTick=now;if(missionDate!==dayKey())resetDaily();const income=getProduction()*dt;if(income>0)addCoins(income);totalPlaytime+=dt;sessionPlaytime+=dt;dailyProgress.play+=dt;if(sessionPlaytime>=300&&!gameRewardRequested&&window.namulClaimGameReward){gameRewardRequested=true;window.namulClaimGameReward("grownamul")}if(now-lastRender>500){render();lastRender=now}requestAnimationFrame(tick)}
 window.addEventListener("namul:cloud-save-updated",()=>{loadGame();render();lastTick=Date.now();toast("다른 기기의 농장 데이터를 불러왔어요.")});
 loadGame();render();requestAnimationFrame(tick);setInterval(()=>saveGame(false),12000);window.addEventListener('beforeunload',()=>saveGame(false));document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveGame(false)});
 </script>
