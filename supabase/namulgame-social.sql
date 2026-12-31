@@ -208,3 +208,54 @@ begin
 end; $$;
 revoke all on function public.claim_my_mission(text) from public;
 grant execute on function public.claim_my_mission(text) to authenticated;
+
+
+-- Daily game-play Namul Coin rewards (one claim per game per Seoul day)
+create table if not exists public.namul_game_reward_claims (
+ user_id uuid not null references auth.users(id) on delete cascade,
+ game_key text not null check(game_key in ('jumpgame','namulcatch','grownamul')),
+ reward_date date not null,
+ reward bigint not null check(reward>0),
+ created_at timestamptz not null default now(),
+ primary key(user_id,game_key,reward_date)
+);
+alter table public.namul_game_reward_claims enable row level security;
+revoke all on public.namul_game_reward_claims from anon,authenticated;
+
+create or replace function public.claim_game_coin_reward(p_game_key text)
+returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
+declare
+ v_reward bigint;
+ v_balance bigint;
+ v_rows integer;
+ v_date date := (now() at time zone 'Asia/Seoul')::date;
+begin
+ if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+ v_reward:=case p_game_key
+  when 'jumpgame' then 30
+  when 'namulcatch' then 25
+  when 'grownamul' then 20
+  else null end;
+ if v_reward is null then raise exception 'INVALID_GAME'; end if;
+
+ insert into public.namul_game_reward_claims(user_id,game_key,reward_date,reward)
+ values(auth.uid(),p_game_key,v_date,v_reward)
+ on conflict(user_id,game_key,reward_date) do nothing;
+ get diagnostics v_rows=row_count;
+ if v_rows=0 then
+  select namul_coins into v_balance from public.profiles where user_id=auth.uid();
+  return jsonb_build_object('ok',false,'already_claimed',true,'reward',0,'balance',coalesce(v_balance,0));
+ end if;
+
+ update public.profiles
+ set namul_coins=namul_coins+v_reward,updated_at=now()
+ where user_id=auth.uid()
+ returning namul_coins into v_balance;
+ if v_balance is null then raise exception 'PROFILE_NOT_FOUND'; end if;
+
+ insert into public.namul_coin_ledger(user_id,amount,reason,reference_id)
+ values(auth.uid(),v_reward,'game_play',p_game_key||':'||v_date::text);
+ return jsonb_build_object('ok',true,'already_claimed',false,'reward',v_reward,'balance',v_balance);
+end; $$;
+revoke all on function public.claim_game_coin_reward(text) from public;
+grant execute on function public.claim_game_coin_reward(text) to authenticated;
