@@ -118,3 +118,60 @@ grant execute on function public.namul_admin_publish_notice(text,text,text) to a
 -- insert into public.namul_admins(user_id)
 -- select id from auth.users where lower(email)=lower('YOUR_LOGIN_EMAIL')
 -- on conflict do nothing;
+
+
+-- Admin economy controls and dashboard
+create or replace function public.namul_admin_adjust_coins(
+ p_user_id uuid,
+ p_amount bigint,
+ p_reason text default '관리자 지급'
+)
+returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
+declare
+ v_balance bigint;
+ v_reason text := left(btrim(coalesce(p_reason,'관리자 조정')),120);
+begin
+ if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+ if p_user_id is null or p_amount is null or p_amount=0 or abs(p_amount)>1000000000 then
+  raise exception 'INVALID_COIN_AMOUNT';
+ end if;
+ if char_length(v_reason)<2 then raise exception 'INVALID_REASON'; end if;
+ select namul_coins into v_balance from public.profiles where user_id=p_user_id for update;
+ if not found then raise exception 'USER_NOT_FOUND'; end if;
+ if v_balance+p_amount<0 then raise exception 'INSUFFICIENT_BALANCE'; end if;
+ update public.profiles set namul_coins=namul_coins+p_amount,updated_at=now()
+ where user_id=p_user_id returning namul_coins into v_balance;
+ insert into public.namul_coin_ledger(user_id,amount,reason,reference_id)
+ values(p_user_id,p_amount,'admin_adjustment',v_reason);
+ return jsonb_build_object('ok',true,'balance',v_balance,'amount',p_amount);
+end; $$;
+revoke all on function public.namul_admin_adjust_coins(uuid,bigint,text) from public;
+grant execute on function public.namul_admin_adjust_coins(uuid,bigint,text) to authenticated;
+
+create or replace function public.namul_admin_dashboard_stats()
+returns table(total_users bigint,banned_users bigint,total_coins numeric,notices bigint)
+language plpgsql security definer set search_path=public,pg_temp as $$
+begin
+ if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+ return query
+ select (select count(*) from public.profiles),
+        (select count(*) from public.namul_user_moderation where banned=true),
+        (select coalesce(sum(namul_coins),0) from public.profiles),
+        (select count(*) from public.announcements where published=true);
+end; $$;
+revoke all on function public.namul_admin_dashboard_stats() from public;
+grant execute on function public.namul_admin_dashboard_stats() to authenticated;
+
+create or replace function public.namul_admin_recent_coin_history()
+returns table(id bigint,user_id uuid,nickname text,amount bigint,reason text,reference_id text,created_at timestamptz)
+language plpgsql security definer set search_path=public,pg_temp as $$
+begin
+ if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+ return query
+ select l.id,l.user_id,p.nickname,l.amount,l.reason,l.reference_id,l.created_at
+ from public.namul_coin_ledger l
+ left join public.profiles p on p.user_id=l.user_id
+ order by l.created_at desc limit 100;
+end; $$;
+revoke all on function public.namul_admin_recent_coin_history() from public;
+grant execute on function public.namul_admin_recent_coin_history() to authenticated;
