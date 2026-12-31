@@ -82,3 +82,27 @@ create policy "announcements_public_read" on public.announcements for select to 
 insert into public.announcements(title,body,category)
 select '나물게임 통합 유저 시스템 안내','프로필, 업적, 일일 미션, 친구, 랭킹 기능이 추가됩니다. 기능은 계정 로그인 후 이용할 수 있어요.','업데이트'
 where not exists(select 1 from public.announcements where title='나물게임 통합 유저 시스템 안내');
+
+-- Profile editing and mission XP rewards
+alter table public.profiles add column if not exists xp integer not null default 0 check(xp>=0);
+grant update (avatar_id,title) on public.profiles to authenticated;
+drop policy if exists "profiles_update_own" on public.profiles;
+create policy "profiles_update_own" on public.profiles for update to authenticated using(auth.uid()=user_id) with check(auth.uid()=user_id);
+
+create or replace function public.claim_my_mission(p_mission_id text)
+returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
+declare v_required integer; v_rows integer; v_xp integer;
+begin
+ if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+ v_required:=case p_mission_id when 'play' then 1 when 'visit' then 2 when 'farm' then 1 else null end;
+ if v_required is null then raise exception 'INVALID_MISSION'; end if;
+ update public.user_missions set claimed=true,updated_at=now()
+ where user_id=auth.uid() and mission_date=(now() at time zone 'Asia/Seoul')::date
+ and mission_id=p_mission_id and progress>=v_required and claimed=false;
+ get diagnostics v_rows=row_count;
+ if v_rows=0 then raise exception 'MISSION_NOT_READY_OR_CLAIMED'; end if;
+ update public.profiles set xp=xp+20,updated_at=now() where user_id=auth.uid() returning xp into v_xp;
+ return jsonb_build_object('ok',true,'xp',v_xp,'reward',20);
+end; $$;
+revoke all on function public.claim_my_mission(text) from public;
+grant execute on function public.claim_my_mission(text) to authenticated;
