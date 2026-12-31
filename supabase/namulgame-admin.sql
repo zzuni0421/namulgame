@@ -67,9 +67,9 @@ revoke all on function public.set_my_nickname(text) from public;
 grant execute on function public.set_my_nickname(text) to authenticated;
 
 create or replace function public.namul_is_user_banned()
-returns boolean language sql stable security definer set search_path=public,pg_temp as $
+returns boolean language sql stable security definer set search_path=public,pg_temp as $$
  select exists(select 1 from public.namul_user_moderation where user_id=auth.uid() and banned=true);
-$;
+$$;
 revoke all on function public.namul_is_user_banned() from public;
 grant execute on function public.namul_is_user_banned() to authenticated;
 
