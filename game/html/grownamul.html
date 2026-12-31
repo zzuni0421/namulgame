@@ -116,6 +116,7 @@ $('adBtn').onclick=showAdPopup;
 $('saveBtn').onclick=()=>saveGame(true);
 let lastRender=0;
 function tick(now){const dt=Math.min(2,(now-lastTick)/1000);lastTick=now;if(missionDate!==dayKey())resetDaily();const income=getProduction()*dt;if(income>0)addCoins(income);totalPlaytime+=dt;dailyProgress.play+=dt;if(now-lastRender>500){render();lastRender=now}requestAnimationFrame(tick)}
+window.addEventListener("namul:cloud-save-updated",()=>{loadGame();render();lastTick=Date.now();toast("다른 기기의 농장 데이터를 불러왔어요.")});
 loadGame();render();requestAnimationFrame(tick);setInterval(()=>saveGame(false),12000);window.addEventListener('beforeunload',()=>saveGame(false));document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveGame(false)});
 </script>
 <script src="/game/js/game-shell.js" defer></script>
