@@ -226,7 +226,7 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:6px
 
   function loop(t){
     if(!running) return;
-    const dt = Math.min(40,t-lastFrame)/1000; lastFrame=t;
+    const dt = Math.max(0,Math.min(40,t-lastFrame))/1000; lastFrame=t;
 
     player.vy += player.gravity*dt;
     player.y += player.vy*dt;
@@ -279,7 +279,7 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:6px
       if(it.x+it.r<-50) items.splice(i,1);
     }
 
-    score+=Math.floor(dt*2); scoreChip.textContent=`점수: ${score}`;
+    score=Math.max(0,score+Math.max(0,Math.floor(dt*2))); scoreChip.textContent=`점수: ${score}`;
     render();
     requestAnimationFrame(loop);
   }
