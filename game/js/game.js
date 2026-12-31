@@ -78,6 +78,7 @@ document.addEventListener("DOMContentLoaded", () => {
     gameOverEl.classList.remove("hidden");
     if (score > bestScore) { bestScore = score; localStorage.setItem("namulcatch-best", String(bestScore)); }
     finalScoreEl.textContent = `최종 점수: ${score} · 최고 기록: ${bestScore}`;
+    window.namulClaimGameReward?.("namulcatch");
 
     if (!lobbyBtn) {
       lobbyBtn = document.createElement("button");
