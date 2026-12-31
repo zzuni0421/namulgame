@@ -1,0 +1,16 @@
+(()=>{"use strict";
+const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const api=()=>window.namulAccount,db=()=>api()?.getClient(),toast=m=>api()?.toast(m),eventId="newyear2027";
+async function open(){const s=api()?.getSession();if(!s?.user){toast("이벤트 참여는 로그인 후 이용할 수 있어요.");document.getElementById("authModal").hidden=false;return}$("festivalModal").hidden=false;await load()}
+function close(){$("festivalModal").hidden=true}
+async function load(){const root=$("festivalContent");root.innerHTML='<p class="festival-loading">축제 정보를 불러오는 중...</p>';const client=db();if(!client){root.textContent="로그인 정보를 확인해 주세요.";return}
+const [a,b]=await Promise.all([client.rpc("namul_event_status",{p_event_id:eventId}),client.rpc("namul_event_leaderboard",{p_event_id:eventId})]);
+if(a.error){root.textContent="이벤트 정보를 불러오지 못했어요: "+a.error.message;return}
+const d=a.data,lb=b.data||[],date=new Date(d.ends_at),remaining=Math.max(0,date-new Date()),days=Math.ceil(remaining/86400000);
+root.innerHTML='<div class="festival-hero"><span>SEASON 01 · NEW YEAR</span><h2>NAMUL FESTIVAL 2027</h2><p>함께 플레이하고 축제 한정 아이템을 모아보세요.</p><b>내 축제 포인트　'+Number(d.points).toLocaleString()+' P</b><small>'+ (d.active?"이벤트 진행 중 · 종료까지 "+days+"일":"이벤트가 종료되었거나 아직 시작 전입니다.")+'</small></div><h3>축제 미션</h3><div class="festival-missions">'+d.missions.map(m=>'<article class="festival-card"><div><b>'+esc(m.title)+'</b><p>'+esc(m.description)+'</p><small>'+m.progress+' / '+m.target+' · '+m.points+' P · '+m.coins+' 코인</small></div><button data-claim="'+esc(m.mission_id)+'" '+(m.claimed||m.progress<m.target||!d.active?'disabled':'')+'>'+(m.claimed?"수령 완료":m.progress>=m.target?"보상 받기":"진행 중")+'</button></article>').join("")+'</div><h3>한정판 아이템</h3><div class="festival-items">'+d.items.map(i=>'<article class="festival-card"><div><b>'+esc(i.item_name)+'</b><p>'+esc(i.rarity)+' · '+i.points_cost.toLocaleString()+' P</p></div><button data-item="'+esc(i.item_id)+'" '+(i.owned||d.points<i.points_cost||!d.active?'disabled':'')+'>'+(i.owned?"보유 중":"교환하기")+'</button></article>').join("")+'</div><h3>축제 랭킹 TOP 10</h3><div class="festival-ranking">'+(lb.length?lb.map(x=>'<div><b>#'+x.rank+' '+esc(x.nickname)+'</b><span>'+Number(x.points).toLocaleString()+' P</span></div>').join(""):'<p>아직 등록된 랭킹이 없어요.</p>')+'</div>';
+root.querySelectorAll("[data-claim]").forEach(b=>b.onclick=async()=>{b.disabled=true;const{error}=await client.rpc("namul_event_claim_mission",{p_event_id:eventId,p_mission_id:b.dataset.claim});if(error)toast("보상 수령 실패: "+error.message);else toast("축제 보상을 받았어요!");await load()});
+root.querySelectorAll("[data-item]").forEach(b=>b.onclick=async()=>{b.disabled=true;const{error}=await client.rpc("namul_event_redeem_item",{p_event_id:eventId,p_item_id:b.dataset.item});if(error)toast("교환 실패: "+error.message);else toast("한정판 아이템을 획득했어요!");await load()});
+}
+window.namulFestival={open,close,load};
+document.addEventListener("DOMContentLoaded",()=>{$("festivalOpen")?.addEventListener("click",open);$("festivalClose")?.addEventListener("click",close)});
+})();
