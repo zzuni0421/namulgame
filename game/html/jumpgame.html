@@ -79,6 +79,7 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:6px
   const BEST_KEY = 'jumpgame-best';
   let bestScore = Math.max(0, Number(localStorage.getItem(BEST_KEY) || 0));
   function updateBest(){ bestChip.textContent = `최고: ${bestScore}`; }
+  window.addEventListener("namul:cloud-save-updated",e=>{if(e.detail?.saveKey===BEST_KEY){bestScore=Math.max(0,Number(localStorage.getItem(BEST_KEY)||0));updateBest()}});
   function saveBest(){ if(score > bestScore){ bestScore = score; localStorage.setItem(BEST_KEY, String(bestScore)); } updateBest(); }
   const timeChip = document.getElementById('timeChip');
   const hpChip = document.getElementById('hpChip');
