@@ -57,6 +57,7 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:6px
 <div class="controls">
 <div class="hud">
 <div class="chip" id="scoreChip">점수: 0</div>
+  <div class="chip" id="bestChip">최고: 0</div>
 <div class="chip" id="timeChip">시간: 0s</div>
 <div class="chip" id="hpChip" style="display:none">몬스터HP: 0</div>
 </div>
@@ -75,6 +76,11 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:6px
   const canvas = document.getElementById('gameCanvas');
   const ctx = canvas.getContext('2d');
   const scoreChip = document.getElementById('scoreChip');
+  const bestChip = document.getElementById('bestChip');
+  const BEST_KEY = 'jumpgame-best';
+  let bestScore = Math.max(0, Number(localStorage.getItem(BEST_KEY) || 0));
+  function updateBest(){ bestChip.textContent = `최고: ${bestScore}`; }
+  function saveBest(){ if(score > bestScore){ bestScore = score; localStorage.setItem(BEST_KEY, String(bestScore)); } updateBest(); }
   const timeChip = document.getElementById('timeChip');
   const hpChip = document.getElementById('hpChip');
   const restartBtn = document.getElementById('restartBtn');
@@ -203,9 +209,10 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:6px
     requestAnimationFrame(loop);
   }
 
-  function gameOver(){ running=false; msg.style.display=''; msg.textContent='게임 오버! 다시하기를 누르시면 다시 시작됩니다..'; }
+  function gameOver(){ running=false; saveBest(); msg.style.display=''; msg.textContent=`게임 오버! 점수 ${score} · 최고 기록 ${bestScore}`; }
   function triggerEnding(){
     running=false;
+    saveBest();
     const endDiv = document.createElement("div");
     endDiv.className="ending-screen";
     endDiv.innerHTML=`
@@ -294,6 +301,7 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:6px
     });
   }
 
+  updateBest();
   resizeCanvas();
   resetPlayer();
   startGame();
