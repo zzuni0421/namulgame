@@ -13,5 +13,6 @@ document.addEventListener("DOMContentLoaded",()=>{
  tabs.forEach(tab=>tab.addEventListener("click",()=>{category=tab.dataset.filter||"all";tabs.forEach(t=>t.classList.toggle("active",t===tab));filter()}));
  search?.addEventListener("input",filter);
  document.addEventListener("keydown",e=>{if(e.key==="/"&&!e.ctrlKey&&!e.metaKey&&!["INPUT","TEXTAREA"].includes(document.activeElement?.tagName)){e.preventDefault();search?.focus()}if(e.key==="Escape"&&document.activeElement===search){search.value="";filter();search.blur()}});
+ window.addEventListener("namul:cloud-save-updated",e=>{if(e.detail?.saveKey==="namul-favorites-v1"){favorites=new Set(read("namul-favorites-v1"));renderFavorites();filter()}if(e.detail?.saveKey==="namul-recent-v1"){recent=read("namul-recent-v1");renderRecent()}});
  renderFavorites();renderRecent();filter();
 });
