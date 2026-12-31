@@ -12,6 +12,7 @@ create unique index if not exists profiles_nickname_lower_unique
   on public.profiles (lower(nickname));
 
 alter table public.profiles enable row level security;
+grant select on public.profiles to authenticated;
 drop policy if exists "profiles_select_own" on public.profiles;
 create policy "profiles_select_own" on public.profiles
   for select to authenticated using (auth.uid() = user_id);
@@ -25,6 +26,7 @@ create table if not exists public.game_saves (
 );
 
 alter table public.game_saves enable row level security;
+grant select, insert, update, delete on public.game_saves to authenticated;
 drop policy if exists "game_saves_select_own" on public.game_saves;
 create policy "game_saves_select_own" on public.game_saves
   for select to authenticated using (auth.uid() = user_id);
