@@ -5,7 +5,7 @@ const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJIUzI1NiIsInR
 const isSaveKey=key=>!!key&&!key.startsWith("sb-")&&key!=="namulToken"&&key!=="__namul_local_change_index";
 let client=null,session=null,profile=null,syncBusy=false,syncPaused=false,syncTimer=0,pollTimer=0;
 const $=id=>document.getElementById(id);
-function toast(message){let el=$("accountToast");if(!el){el=document.createElement("div");el.id="accountToast";el.className="account-toast";document.body.appendChild(el)}el.textContent=message;el.classList.add("show");clearTimeout(el._timer);el._timer=setTimeout(()=>el.classList.remove("show"),2600)}
+function toast(message){if(window.namulToast){window.namulToast(message);return}let el=$("accountToast");if(!el){el=document.createElement("div");el.id="accountToast";el.className="account-toast";document.body.appendChild(el)}el.textContent=message;el.classList.add("show");clearTimeout(el._timer);el._timer=setTimeout(()=>el.classList.remove("show"),2600)}
 function open(id){const el=$(id);if(el){el.hidden=false;el.setAttribute("aria-hidden","false")}}
 function close(id){const el=$(id);if(el){el.hidden=true;el.setAttribute("aria-hidden","true")}}
 function escapeText(s){return String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
