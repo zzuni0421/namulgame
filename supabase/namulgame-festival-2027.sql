@@ -127,3 +127,45 @@ begin
 end; $$;
 revoke all on function public.namul_event_status(text),public.namul_event_claim_mission(text,text),public.namul_event_leaderboard(text),public.namul_event_redeem_item(text,text) from public;
 grant execute on function public.namul_event_status(text),public.namul_event_claim_mission(text,text),public.namul_event_leaderboard(text),public.namul_event_redeem_item(text,text) to authenticated;
+
+create table if not exists public.namul_event_activity(
+ event_id text not null references public.namul_events(event_id) on delete cascade,
+ user_id uuid not null references auth.users(id) on delete cascade,
+ activity_key text not null,activity_date date not null default (now() at time zone 'Asia/Seoul')::date,
+ created_at timestamptz not null default now(),primary key(event_id,user_id,activity_key,activity_date)
+);
+alter table public.namul_event_activity enable row level security;
+revoke all on public.namul_event_activity from anon,authenticated;
+create or replace function public.namul_event_record_activity(p_game_key text default null,p_event_id text default 'newyear2027')
+returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
+declare m record; v_date date:=(now() at time zone 'Asia/Seoul')::date; v_count integer; v_games integer;
+begin
+ if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+ if p_game_key is not null and p_game_key not in ('jumpgame','namulcatch','grownamul','stock','interview') then raise exception 'INVALID_GAME'; end if;
+ if not exists(select 1 from public.namul_events where event_id=p_event_id and active and now() between starts_at and ends_at) then return jsonb_build_object('active',false); end if;
+ insert into public.namul_event_activity(event_id,user_id,activity_key,activity_date)
+ values(p_event_id,auth.uid(),'login',v_date) on conflict do nothing;
+ if p_game_key is not null then
+  insert into public.namul_event_activity(event_id,user_id,activity_key,activity_date)
+  values(p_event_id,auth.uid(),'game:'||p_game_key,v_date) on conflict do nothing;
+ end if;
+ for m in select * from public.namul_event_missions where event_id=p_event_id and enabled loop
+  if m.mission_type='login' then
+   select count(distinct activity_date) into v_count from public.namul_event_activity where event_id=p_event_id and user_id=auth.uid() and activity_key='login';
+   update public.namul_event_progress set progress=least(m.target,v_count),updated_at=now() where event_id=p_event_id and user_id=auth.uid() and mission_id=m.mission_id;
+   if not found then insert into public.namul_event_progress(event_id,user_id,mission_id,progress) values(p_event_id,auth.uid(),m.mission_id,least(m.target,v_count)) on conflict do nothing; end if;
+  elsif m.mission_type='game_play' then
+   select count(*) into v_count from public.namul_event_activity where event_id=p_event_id and user_id=auth.uid() and activity_key like 'game:%';
+   insert into public.namul_event_progress(event_id,user_id,mission_id,progress) values(p_event_id,auth.uid(),m.mission_id,least(m.target,v_count)) on conflict(event_id,user_id,mission_id) do update set progress=greatest(namul_event_progress.progress,excluded.progress),updated_at=now();
+  elsif m.mission_type='play_count' then
+   select count(*) into v_count from public.namul_event_activity where event_id=p_event_id and user_id=auth.uid() and activity_key like 'game:%';
+   insert into public.namul_event_progress(event_id,user_id,mission_id,progress) values(p_event_id,auth.uid(),m.mission_id,least(m.target,v_count)) on conflict(event_id,user_id,mission_id) do update set progress=greatest(namul_event_progress.progress,excluded.progress),updated_at=now();
+  elsif m.mission_type='distinct_games' then
+   select count(distinct activity_key) into v_games from public.namul_event_activity where event_id=p_event_id and user_id=auth.uid() and activity_key like 'game:%';
+   insert into public.namul_event_progress(event_id,user_id,mission_id,progress) values(p_event_id,auth.uid(),m.mission_id,least(m.target,v_games)) on conflict(event_id,user_id,mission_id) do update set progress=greatest(namul_event_progress.progress,excluded.progress),updated_at=now();
+  end if;
+ end loop;
+ return jsonb_build_object('active',true);
+end; $$;
+revoke all on function public.namul_event_record_activity(text,text) from public;
+grant execute on function public.namul_event_record_activity(text,text) to authenticated;
