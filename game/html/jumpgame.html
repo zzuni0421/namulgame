@@ -49,8 +49,7 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:6px
 <div class="brand">
 <div class="logo">나물</div>
 <div>
-<h1>(9.7 리뉴얼) 점프게임</h1>
-<div style="font-size:12px;color:var(--muted)">모바일 최적화 · 보스 시스템 탑재</div>
+<h1>점프게임</h1>
 </div>
 </div>
 
@@ -100,6 +99,7 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:6px
 
   let running = false;
   let score = 0;
+  let scoreTimer = 0;
   let startTime = 0;
   let lastResetTime = 0;
   let elapsed = 0;
@@ -198,7 +198,7 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:6px
   function startGame(){
     resizeCanvas();
     obstacles.length=0; items.length=0; monsters.length=0;
-    score=0; scoreChip.textContent=`점수: ${score}`;
+    score=0; scoreTimer=0; scoreChip.textContent=`점수: ${score}`;
     lastResetTime=performance.now(); startTime=lastResetTime;
     nextThresholdIndex=0; thresholds=computeThresholds();
     obstacleTimer=0; itemTimer=0; obstacleInterval=900;
@@ -279,7 +279,9 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:6px
       if(it.x+it.r<-50) items.splice(i,1);
     }
 
-    score=Math.max(0,score+Math.max(0,Math.floor(dt*2))); scoreChip.textContent=`점수: ${score}`;
+    scoreTimer += dt;
+    while(scoreTimer >= 0.5){ score += 1; scoreTimer -= 0.5; }
+    scoreChip.textContent=`점수: ${score}`;
     render();
     requestAnimationFrame(loop);
   }
