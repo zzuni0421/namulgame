@@ -1105,6 +1105,94 @@ as $function$
   limit greatest(1,least(coalesce(p_limit,50),200));
 $function$;
 
+create or replace function public.namul_investment_account_performance(p_competition_id uuid default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_account public.namul_investment_accounts%rowtype;
+  v_fx numeric(20,8);
+  v_position_value numeric(28,8) := 0;
+  v_position_cost numeric(28,8) := 0;
+  v_stale_positions integer := 0;
+  v_realized numeric(24,2) := 0;
+  v_dividends numeric(28,8) := 0;
+  v_fees numeric(28,8) := 0;
+  v_filled_orders bigint := 0;
+  v_total numeric(28,8) := 0;
+  v_return numeric(14,4) := 0;
+begin
+  if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+
+  select * into v_account
+  from public.namul_investment_accounts a
+  where a.user_id=auth.uid()
+    and (
+      (p_competition_id is null and a.account_type='personal')
+      or (p_competition_id is not null and a.account_type='competition' and a.competition_id=p_competition_id)
+    );
+
+  if not found then raise exception 'ACCOUNT_NOT_FOUND'; end if;
+
+  select rate into v_fx
+  from public.namul_investment_fx_rates
+  where currency_pair='USD_KRW' and status='live'
+    and source_timestamp>=now()-interval '5 days'
+  order by source_timestamp desc
+  limit 1;
+
+  select
+    coalesce(sum(case when q.status='live' and q.source_timestamp>=now()-interval '5 days'
+      then p.quantity*q.price_krw else 0 end),0),
+    coalesce(sum(case when q.status='live' and q.source_timestamp>=now()-interval '5 days'
+      then p.quantity*p.average_cost_krw else 0 end),0),
+    count(*) filter (where q.asset_key is null or q.status<>'live' or q.source_timestamp<now()-interval '5 days')::integer
+  into v_position_value,v_position_cost,v_stale_positions
+  from public.namul_investment_positions p
+  left join public.namul_investment_quotes q on q.asset_key=p.asset_key
+  where p.account_id=v_account.id and p.quantity>0;
+
+  select coalesce(sum(l.realized_pnl_krw),0),
+    coalesce(sum(case when l.event_type='dividend'
+      then case when l.currency='USD' then l.cash_delta*coalesce(v_fx,0) else l.cash_delta end
+      else 0 end),0),
+    coalesce(sum(case when l.currency='USD'
+      then l.fee*coalesce(v_fx,0) else l.fee end),0)
+  into v_realized,v_dividends,v_fees
+  from public.namul_investment_ledger l
+  where l.account_id=v_account.id;
+
+  select count(*) into v_filled_orders
+  from public.namul_investment_orders o
+  where o.account_id=v_account.id and o.status='filled';
+
+  v_total := v_account.cash_krw + v_account.cash_usd*coalesce(v_fx,0) + v_position_value;
+  if v_account.initial_capital_krw>0 then
+    v_return := ((v_total/v_account.initial_capital_krw)-1)*100;
+  end if;
+
+  return jsonb_build_object(
+    'account_id',v_account.id,
+    'cash_krw',v_account.cash_krw,
+    'cash_usd',v_account.cash_usd,
+    'position_value_krw',round(v_position_value,2),
+    'position_cost_krw',round(v_position_cost,2),
+    'unrealized_pnl_krw',round(v_position_value-v_position_cost,2),
+    'realized_pnl_krw',round(v_realized,2),
+    'dividends_krw',round(v_dividends,2),
+    'fees_krw',round(v_fees,2),
+    'equity_krw',round(v_total,2),
+    'initial_capital_krw',v_account.initial_capital_krw,
+    'return_percent',round(v_return,4),
+    'filled_orders',v_filled_orders,
+    'stale_positions',v_stale_positions,
+    'fx_rate_available',v_fx is not null
+  );
+end;
+$function$;
+
 create or replace function public.namul_investment_admin_dashboard_stats()
 returns jsonb
 language plpgsql
@@ -1530,6 +1618,8 @@ revoke all on function public.namul_investment_capture_hall_of_fame(uuid) from p
 revoke all on function public.namul_investment_hall_of_fame(integer) from public;
 grant execute on function public.namul_investment_hall_of_fame(integer) to authenticated;
 
+revoke all on function public.namul_investment_account_performance(uuid) from public;
+grant execute on function public.namul_investment_account_performance(uuid) to authenticated;
 revoke all on function public.namul_investment_admin_dashboard_stats() from public;
 revoke all on function public.namul_investment_admin_anomalies() from public;
 grant execute on function public.namul_investment_admin_dashboard_stats() to authenticated;
