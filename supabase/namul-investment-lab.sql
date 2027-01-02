@@ -429,6 +429,16 @@ begin
   where q.asset_key=changes.asset_key;
 
   get diagnostics v_count = row_count;
+
+  insert into public.namul_investment_price_history(
+    asset_key,price,price_krw,quote_kind,source,source_timestamp
+  )
+  select q.asset_key,q.price,q.price_krw,'simulated',q.source,q.source_timestamp
+  from public.namul_investment_quotes q
+  join public.namul_investment_assets a on a.asset_key=q.asset_key
+  where a.is_simulated=true
+    and q.received_at >= now()-interval '2 seconds';
+
   return v_count;
 end;
 $function$;
@@ -459,7 +469,7 @@ begin
     order by created_at
     for update skip locked
   loop
-    select a.currency,v_quote.price,v_quote.price_krw,q.status,q.quote_kind,q.received_at
+    select a.currency,a.asset_type,q.price,q.price_krw,q.status,q.quote_kind,q.received_at
       into v_quote
       from public.namul_investment_assets a
       join public.namul_investment_quotes q on q.asset_key=a.asset_key
