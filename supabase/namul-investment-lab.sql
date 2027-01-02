@@ -609,7 +609,7 @@ begin
       from public.namul_investment_assets a
       join public.namul_investment_quotes q on q.asset_key=a.asset_key
       where a.asset_key=o.asset_key and a.is_active=true
-      for update of q;
+      ;
     if not found or v_quote.status <> 'live' then continue; end if;
     if (v_quote.quote_kind='real' and (
           (v_quote.asset_type='crypto' and v_quote.received_at < now()-interval '15 minutes')
@@ -753,6 +753,8 @@ begin
   if p_side not in ('buy','sell') then raise exception 'INVALID_SIDE'; end if;
   if p_order_type not in ('market','limit') then raise exception 'INVALID_ORDER_TYPE'; end if;
   if p_order_type='limit' and (p_limit_price is null or p_limit_price <= 0) then raise exception 'INVALID_LIMIT_PRICE'; end if;
+  if p_idempotency_key is null then raise exception 'IDEMPOTENCY_KEY_REQUIRED'; end if;
+  perform pg_advisory_xact_lock(hashtext(v_user::text || ':' || p_idempotency_key::text));
 
   select * into v_existing from public.namul_investment_orders
     where user_id=v_user and idempotency_key=p_idempotency_key;
@@ -876,6 +878,7 @@ begin
   if p_amount is null or p_amount <= 0 then raise exception 'INVALID_AMOUNT'; end if;
   if p_from_currency not in ('KRW','USD') then raise exception 'INVALID_CURRENCY'; end if;
   if p_idempotency_key is null then raise exception 'IDEMPOTENCY_KEY_REQUIRED'; end if;
+  perform pg_advisory_xact_lock(hashtext(auth.uid()::text || ':' || p_idempotency_key::text));
   select * into v_prior from public.namul_investment_ledger
     where user_id=auth.uid() and idempotency_key=p_idempotency_key;
   if found then
