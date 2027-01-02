@@ -38,6 +38,12 @@ permissions as (
       and not has_table_privilege('authenticated','public.namul_investment_orders','insert')
       and not has_table_privilege('anon','public.namul_investment_ledger','insert')
       and not has_table_privilege('authenticated','public.namul_investment_ledger','insert')
+      and not has_table_privilege('anon','public.namul_investment_assets','insert')
+      and not has_table_privilege('authenticated','public.namul_investment_assets','insert')
+      and not has_table_privilege('anon','public.namul_investment_quotes','update')
+      and not has_table_privilege('authenticated','public.namul_investment_quotes','update')
+      and not has_table_privilege('anon','public.namul_investment_competitions','insert')
+      and not has_table_privilege('authenticated','public.namul_investment_competitions','insert')
       as no_direct_financial_writes,
     has_function_privilege('authenticated',
       'public.namul_investment_admin_adjust_cash(uuid,numeric,text,uuid,uuid)','execute')
