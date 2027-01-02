@@ -106,3 +106,26 @@ The GitHub repository and tracked SQL files are readable, but the live Supabase 
 6. Add daily/weekly/monthly/season competitions with isolated accounts and return-based rankings.
 7. Add investment admin tools protected by the existing server-side admin role.
 8. Run static checks and review all DB functions and migration assumptions before opening a PR. Do not deploy or merge to `main` until the live Supabase schema is checked and the migration is validated.
+
+
+## 8. Market-data provider verification (2027-01-02)
+
+- The Financial Services Commission's KRX stock-price API is listed as free, daily-updated market data under the Public Data Portal. Its stock-price data is not real-time: the portal says data for a reference business date is normally published after 13:00 on the next business day. It supports attribution-based reuse. This is a viable KOSPI/KOSDAQ end-of-day source, not an intraday feed.
+- The KRX Data Marketplace currently announces that new API-key issuance stopped on 2026-12-24 and that the old KRX Open API service is scheduled to end on 2027-01-29. New work should therefore target the Public Data Portal rather than depend on newly issued KRX Marketplace keys.
+- Binance documents unauthenticated public market-data endpoints, including ticker price and 24-hour ticker endpoints. These are suitable candidates for crypto quote ingestion, subject to Binance availability and terms.
+- Twelve Data advertises 800 daily API credits and real-time US equity/ETF data on its free Basic tier, but its pricing page limits that tier to personal/internal use and says data must not be displayed to outside users. It is therefore not an acceptable default provider for a public NAMUL GAME screen.
+- Alpha Vantage states that free stock API access is limited to 25 requests/day and that real-time or 15-minute-delayed US quotes are premium-only; its free quote endpoint defaults to end-of-day. It should not be represented as a free real-time US feed.
+- Yahoo Finance's chart endpoint is undocumented/unofficial; it is not selected as the platform's default provider.
+- Cloudflare Pages Functions support encrypted environment secrets. Any provider key or Supabase service-role key must be configured as a server-side Cloudflare secret and must never appear in Git or browser JavaScript.
+
+### Provider decision
+
+Use the official Public Data Portal for Korean stocks/KRX-listed ETFs where the relevant endpoint/license covers the instrument, Binance's documented public API for crypto, and a provider adapter for US stocks/global ETFs. Until a provider with suitable free public-display rights is configured for US markets, those instruments must visibly show quote unavailability or use clearly separated simulated alternatives; never synthesize a quote and label it real.
+
+Sources checked:
+- Public Data Portal, Financial Services Commission stock quote data: https://www.data.go.kr/data/15094808/openapi.do
+- KRX Open API retirement notice: https://openapi.krx.co.kr/
+- Binance public market-data endpoints: https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md
+- Twelve Data pricing/usage limits: https://twelvedata.com/pricing
+- Alpha Vantage API key and rate-limit guidance: https://www.alphavantage.co/support/api-key/
+- Cloudflare Pages Functions secrets: https://developers.cloudflare.com/pages/functions/bindings/
