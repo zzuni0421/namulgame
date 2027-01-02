@@ -15,7 +15,7 @@ with checks as (
     to_regprocedure('public.namul_investment_admin_adjust_cash(uuid,numeric,text,uuid,uuid)') is not null as idempotent_admin_cash_rpc,
     to_regprocedure('public.namul_investment_admin_pay_dividend(text,numeric,text,uuid)') is not null as idempotent_dividend_rpc,
     to_regprocedure('public.namul_investment_settle_competition_pending(uuid)') is not null as competition_settlement_rpc,
-    to_regclass('public.namul_investment_competition_end_settlement') is not null as settlement_trigger_relation
+    exists(select 1 from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname='namul_investment_competitions' and t.tgname='namul_investment_competition_end_settlement' and not t.tgisinternal) as settlement_trigger
 ),
 rls as (
   select
@@ -32,7 +32,13 @@ permissions as (
       and not has_table_privilege('anon','public.namul_investment_accounts','update')
       and not has_table_privilege('authenticated','public.namul_investment_accounts','insert')
       and not has_table_privilege('authenticated','public.namul_investment_accounts','update')
-      as no_direct_account_writes,
+      and not has_table_privilege('anon','public.namul_investment_positions','insert')
+      and not has_table_privilege('authenticated','public.namul_investment_positions','insert')
+      and not has_table_privilege('anon','public.namul_investment_orders','insert')
+      and not has_table_privilege('authenticated','public.namul_investment_orders','insert')
+      and not has_table_privilege('anon','public.namul_investment_ledger','insert')
+      and not has_table_privilege('authenticated','public.namul_investment_ledger','insert')
+      as no_direct_financial_writes,
     has_function_privilege('authenticated',
       'public.namul_investment_admin_adjust_cash(uuid,numeric,text,uuid,uuid)','execute')
       as admin_cash_rpc_executable,
