@@ -420,7 +420,7 @@ begin
       a.initial_capital_krw,
       a.cash_krw+(a.cash_usd*coalesce((select rate from fx),0))
         +coalesce(sum(case
-          when q.status='live' and q.received_at>=now()-interval '5 days'
+          when q.status='live' and q.source_timestamp>=now()-interval '5 days'
           then pos.quantity*q.price_krw else 0 end),0) as total_value
     from public.namul_investment_accounts a
     left join public.profiles p on p.user_id=a.user_id
@@ -604,7 +604,7 @@ begin
     order by created_at
     for update skip locked
   loop
-    select a.currency,a.asset_type,q.price,q.price_krw,q.status,q.quote_kind,q.received_at
+    select a.currency,a.asset_type,q.price,q.price_krw,q.status,q.quote_kind,q.source_timestamp
       into v_quote
       from public.namul_investment_assets a
       join public.namul_investment_quotes q on q.asset_key=a.asset_key
@@ -612,10 +612,10 @@ begin
       ;
     if not found or v_quote.status <> 'live' then continue; end if;
     if (v_quote.quote_kind='real' and (
-          (v_quote.asset_type='crypto' and v_quote.received_at < now()-interval '15 minutes')
-          or (v_quote.asset_type<>'crypto' and v_quote.received_at < now()-interval '5 days')
+          (v_quote.asset_type='crypto' and v_quote.source_timestamp < now()-interval '15 minutes')
+          or (v_quote.asset_type<>'crypto' and v_quote.source_timestamp < now()-interval '5 days')
         ))
-       or (v_quote.quote_kind='simulated' and v_quote.received_at < now()-interval '15 minutes') then
+       or (v_quote.quote_kind='simulated' and v_quote.source_timestamp < now()-interval '15 minutes') then
       continue;
     end if;
 
@@ -776,10 +776,10 @@ begin
     where asset_key=p_asset_key for update;
   if not found or v_quote.status <> 'live' then raise exception 'QUOTE_UNAVAILABLE'; end if;
   if (v_quote.quote_kind='real' and (
-        (v_asset.asset_type='crypto' and v_quote.received_at < now()-interval '15 minutes')
-        or (v_asset.asset_type<>'crypto' and v_quote.received_at < now()-interval '5 days')
+        (v_asset.asset_type='crypto' and v_quote.source_timestamp < now()-interval '15 minutes')
+        or (v_asset.asset_type<>'crypto' and v_quote.source_timestamp < now()-interval '5 days')
       ))
-     or (v_quote.quote_kind='simulated' and v_quote.received_at < now()-interval '15 minutes') then
+     or (v_quote.quote_kind='simulated' and v_quote.source_timestamp < now()-interval '15 minutes') then
     raise exception 'QUOTE_STALE';
   end if;
 
@@ -888,7 +888,7 @@ begin
   v_account_id := (v_account->>'account_id')::uuid;
 
   select rate into v_rate from public.namul_investment_fx_rates
-    where currency_pair='USD_KRW' and status='live' and received_at>now()-interval '5 days';
+    where currency_pair='USD_KRW' and status='live' and source_timestamp>now()-interval '5 days';
   if not found then raise exception 'FX_RATE_UNAVAILABLE'; end if;
 
   perform 1 from public.namul_investment_accounts where id=v_account_id for update;
@@ -949,7 +949,7 @@ as $function$
   totals as (
     select a.user_id,p.nickname,a.initial_capital_krw,
       a.cash_krw + (a.cash_usd * coalesce((select rate from fx),0)) +
-      coalesce(sum(case when q.received_at>=now()-interval '5 days' then pos.quantity*q.price_krw else 0 end),0) as total_value
+      coalesce(sum(case when q.source_timestamp>=now()-interval '5 days' then pos.quantity*q.price_krw else 0 end),0) as total_value
     from public.namul_investment_accounts a
     join public.profiles p on p.user_id=a.user_id
     left join public.namul_investment_positions pos on pos.account_id=a.id
