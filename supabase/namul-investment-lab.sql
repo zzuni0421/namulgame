@@ -375,6 +375,7 @@ as $function$
 declare
   v_inserted integer;
 begin
+  perform pg_advisory_xact_lock(hashtext(p_competition_id::text));
   if not exists (
     select 1 from public.namul_investment_competitions
     where id=p_competition_id and status='ended'
@@ -902,7 +903,6 @@ $function$;
 create or replace function public.namul_investment_competition_leaderboard(p_competition_id uuid)
 returns table(
   rank bigint,
-  user_id uuid,
   nickname text,
   total_value_krw numeric,
   return_percent numeric
@@ -914,13 +914,13 @@ set search_path = public, pg_temp
 as $function$
   with fx as (
     select rate from public.namul_investment_fx_rates
-    where currency_pair='USD_KRW' and status='live'
+    where currency_pair='USD_KRW' and status='live' and received_at>=now()-interval '5 days'
     order by received_at desc limit 1
   ),
   totals as (
     select a.user_id,p.nickname,a.initial_capital_krw,
       a.cash_krw + (a.cash_usd * coalesce((select rate from fx),0)) +
-      coalesce(sum(pos.quantity*q.price_krw),0) as total_value
+      coalesce(sum(case when q.received_at>=now()-interval '5 days' then pos.quantity*q.price_krw else 0 end),0) as total_value
     from public.namul_investment_accounts a
     join public.profiles p on p.user_id=a.user_id
     left join public.namul_investment_positions pos on pos.account_id=a.id
@@ -929,7 +929,7 @@ as $function$
     group by a.user_id,p.nickname,a.initial_capital_krw,a.cash_krw,a.cash_usd
   )
   select row_number() over(order by total_value desc) as rank,
-    user_id,nickname,round(total_value,2),
+    nickname,round(total_value,2),
     round(((total_value/initial_capital_krw)-1)*100,4)
   from totals
   order by total_value desc;
@@ -1013,7 +1013,6 @@ returns table(
   competition_name text,
   period_type text,
   final_rank integer,
-  user_id uuid,
   nickname text,
   total_value_krw numeric,
   return_percent numeric,
@@ -1024,7 +1023,7 @@ stable
 security definer
 set search_path = public, pg_temp
 as $function$
-  select h.competition_id,c.name,c.period_type,h.final_rank,h.user_id,h.nickname,
+  select h.competition_id,c.name,c.period_type,h.final_rank,h.nickname,
     h.total_value_krw,h.return_percent,h.finalized_at
   from public.namul_investment_hall_of_fame h
   join public.namul_investment_competitions c on c.id=h.competition_id
