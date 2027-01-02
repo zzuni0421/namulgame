@@ -233,9 +233,9 @@ export async function onRequest(context) {
       }
     } else {
       try {
-        const stored = await dbRequest(env, "namul_investment_fx_rates?select=rate,status,received_at&currency_pair=eq.USD_KRW&limit=1");
+        const stored = await dbRequest(env, "namul_investment_fx_rates?select=rate,status,source_timestamp&currency_pair=eq.USD_KRW&limit=1");
         const row = stored?.[0];
-        const received = row ? Date.parse(row.received_at) : 0;
+        const received = row ? Date.parse(row.source_timestamp) : 0;
         if (row?.status === "live" && Number.isFinite(received) && Date.now() - received < 5 * 86400000) {
           fx = toNumber(row.rate);
         }
