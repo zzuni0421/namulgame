@@ -226,25 +226,51 @@ create index if not exists namul_investment_hall_recent
 create table if not exists public.namul_investment_market_state (
   singleton boolean primary key default true check (singleton),
   last_simulation_tick_at timestamptz,
-  last_provider_refresh_at timestamptz
+  last_provider_refresh_at timestamptz,
+  last_krx_refresh_at timestamptz,
+  last_crypto_refresh_at timestamptz,
+  last_fx_refresh_at timestamptz
 );
+alter table public.namul_investment_market_state
+  add column if not exists last_krx_refresh_at timestamptz,
+  add column if not exists last_crypto_refresh_at timestamptz,
+  add column if not exists last_fx_refresh_at timestamptz;
 insert into public.namul_investment_market_state(singleton,last_simulation_tick_at,last_provider_refresh_at)
 values(true,null,null) on conflict(singleton) do nothing;
 
-create or replace function public.namul_investment_claim_market_refresh(p_min_interval_seconds integer default 60)
+create or replace function public.namul_investment_claim_market_refresh(
+  p_provider text default 'crypto',
+  p_min_interval_seconds integer default 60
+)
 returns boolean
 language plpgsql
 security definer
 set search_path = public, pg_temp
 as $function$
-declare v_claimed integer;
+declare
+  v_claimed integer;
+  v_provider text := lower(coalesce(p_provider,''));
+  v_interval integer := greatest(15,least(coalesce(p_min_interval_seconds,60),604800));
 begin
   if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+  if v_provider not in ('krx','crypto','fx') then raise exception 'INVALID_MARKET_PROVIDER'; end if;
+
   update public.namul_investment_market_state
-    set last_provider_refresh_at=now()
+    set last_krx_refresh_at=case when v_provider='krx' then now() else last_krx_refresh_at end,
+        last_crypto_refresh_at=case when v_provider='crypto' then now() else last_crypto_refresh_at end,
+        last_fx_refresh_at=case when v_provider='fx' then now() else last_fx_refresh_at end,
+        last_provider_refresh_at=now()
     where singleton=true
-      and (last_provider_refresh_at is null
-        or last_provider_refresh_at < now() - make_interval(secs => greatest(15,least(coalesce(p_min_interval_seconds,60),600))));
+      and case v_provider
+        when 'krx' then last_krx_refresh_at is null
+          or last_krx_refresh_at < now()-make_interval(secs=>v_interval)
+        when 'crypto' then last_crypto_refresh_at is null
+          or last_crypto_refresh_at < now()-make_interval(secs=>v_interval)
+        when 'fx' then last_fx_refresh_at is null
+          or last_fx_refresh_at < now()-make_interval(secs=>v_interval)
+        else false
+      end;
+
   get diagnostics v_claimed = row_count;
   return v_claimed = 1;
 end;
@@ -1353,8 +1379,8 @@ begin
 end;
 $function$;
 
-revoke all on function public.namul_investment_claim_market_refresh(integer) from public;
-grant execute on function public.namul_investment_claim_market_refresh(integer) to authenticated;
+revoke all on function public.namul_investment_claim_market_refresh(text,integer) from public;
+grant execute on function public.namul_investment_claim_market_refresh(text,integer) to authenticated;
 
 revoke all on function public.namul_investment_get_or_create_account(uuid) from public;
 revoke all on function public.namul_investment_tick_simulated_market() from public;
