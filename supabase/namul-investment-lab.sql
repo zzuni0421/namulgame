@@ -1310,6 +1310,62 @@ begin
 end;
 $function$;
 
+create or replace function public.namul_investment_admin_create_simulated_asset(
+  p_asset_key text,
+  p_symbol text,
+  p_name text,
+  p_initial_price numeric
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_key text := lower(btrim(coalesce(p_asset_key,'')));
+  v_symbol text := upper(btrim(coalesce(p_symbol,'')));
+  v_name text := btrim(coalesce(p_name,''));
+begin
+  if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+  if v_key !~ '^[a-z0-9][a-z0-9_-]{1,39}$' then raise exception 'INVALID_ASSET_KEY'; end if;
+  if v_symbol !~ '^[A-Z0-9._-]{1,12}$' then raise exception 'INVALID_SYMBOL'; end if;
+  if char_length(v_name) not between 2 and 40 then raise exception 'INVALID_ASSET_NAME'; end if;
+  if p_initial_price is null or p_initial_price<=0 or p_initial_price>1000000000000 then raise exception 'INVALID_PRICE'; end if;
+  if exists(select 1 from public.namul_investment_assets where asset_key=v_key or symbol=v_symbol) then
+    raise exception 'ASSET_ALREADY_EXISTS';
+  end if;
+
+  insert into public.namul_investment_assets(
+    asset_key,symbol,name,market,exchange,currency,asset_type,is_simulated,
+    provider_code,provider_symbol,is_active,metadata
+  ) values (
+    v_key,v_symbol,v_name,'NAMUL_SIM','NAMUL EXCHANGE','KRW','simulated',true,
+    'NAMUL_SIM',null,true,jsonb_build_object('created_by',auth.uid())
+  );
+
+  insert into public.namul_investment_quotes(
+    asset_key,price,price_krw,previous_close,change_percent,source,
+    quote_kind,status,source_timestamp,received_at
+  ) values (
+    v_key,p_initial_price,p_initial_price,p_initial_price,0,'NAMUL SIMULATED MARKET',
+    'simulated','live',now(),now()
+  );
+
+  insert into public.namul_investment_price_history(
+    asset_key,price,price_krw,quote_kind,source,source_timestamp
+  ) values (
+    v_key,p_initial_price,p_initial_price,'simulated','NAMUL SIMULATED MARKET',now()
+  );
+
+  insert into public.namul_investment_admin_audit(actor_id,action,details)
+  values(auth.uid(),'simulated_asset_create',jsonb_build_object(
+    'asset_key',v_key,'symbol',v_symbol,'name',v_name,'initial_price',p_initial_price
+  ));
+
+  return jsonb_build_object('ok',true,'asset_key',v_key,'symbol',v_symbol);
+end;
+$function$;
+
 create or replace function public.namul_investment_admin_set_asset_active(p_asset_key text,p_is_active boolean)
 returns void
 language plpgsql
@@ -1458,12 +1514,14 @@ grant execute on function public.namul_investment_admin_pay_dividend(text,numeri
 revoke all on function public.namul_investment_admin_list_accounts(text) from public;
 revoke all on function public.namul_investment_admin_recent_orders(integer) from public;
 revoke all on function public.namul_investment_admin_audit_log(integer) from public;
+revoke all on function public.namul_investment_admin_create_simulated_asset(text,text,text,numeric) from public;
 revoke all on function public.namul_investment_admin_set_asset_active(text,boolean) from public;
 revoke all on function public.namul_investment_admin_set_simulated_price(text,numeric) from public;
 revoke all on function public.namul_investment_admin_end_competition(uuid) from public;
 grant execute on function public.namul_investment_admin_list_accounts(text) to authenticated;
 grant execute on function public.namul_investment_admin_recent_orders(integer) to authenticated;
 grant execute on function public.namul_investment_admin_audit_log(integer) to authenticated;
+grant execute on function public.namul_investment_admin_create_simulated_asset(text,text,text,numeric) to authenticated;
 grant execute on function public.namul_investment_admin_set_asset_active(text,boolean) to authenticated;
 grant execute on function public.namul_investment_admin_set_simulated_price(text,numeric) to authenticated;
 grant execute on function public.namul_investment_admin_end_competition(uuid) to authenticated;
