@@ -1,0 +1,108 @@
+# NAMUL INVESTMENT LAB — Repository Audit & Replacement Plan
+
+Audit date: 2027-01-02 (KST)  
+Repository: `zzuni0421/namulgame`  
+Default branch: `main`  
+Audited base commit: `fdbb29512fc67664a3f6bbfa25f6f161e992f2de`  
+Implementation branch: `feature/namul-investment-lab`
+
+## 1. Existing investment implementation
+
+### Entry point
+- `index.html` links the investment card to `/game/html/stock.html`.
+- The existing investment route is therefore preserved as the public URL; its implementation will be replaced in place.
+
+### Main file
+- `game/html/stock.html` (779 lines; approximately 38 KB).
+- The page contains its own HTML, inline CSS, inline JavaScript, hardcoded stock catalog, trade modal, portfolio, trade history, and ranking display.
+- There is no tracked investment-specific JavaScript or CSS file.
+
+### Current behavior confirmed in source
+- 30 hardcoded instruments spanning selected US companies, Korean companies, and two crypto assets.
+- Every instrument begins with a hardcoded KRW-denominated number, even though the listed instruments are not all Korean-listed assets.
+- A browser-side timer changes every instrument by a random value in approximately the -5% to +5% range every 3 seconds.
+- The initial cash amount is hardcoded to KRW 1,000,000.
+- Buy/sell operations directly mutate the in-memory `gameState` object in the browser.
+- Portfolio holdings, cost basis, individual trade details, and recent trade history are held only in browser memory. No Supabase call, API request, localStorage write, or cloud-save call exists in this page.
+- The visible trade history is truncated to the latest 15 entries.
+- The ranking panel includes hardcoded example users and percentages rather than database-backed competition results.
+- No market/limit order distinction, pending-order lifecycle, commission, FX, dividends, or durable realized-P/L ledger exists.
+
+### Important consequence for migration
+The checked-in implementation does not persist investment accounts, positions, or trades. A user's in-memory state disappears when the page is reloaded or closed. The tracked repository contains no investment-specific SQL table or RPC to migrate.
+
+This does **not** prove that no one manually created an untracked table in the live Supabase project. That live database catalog is not accessible through this repository audit. Such tables must be inspected before any legacy table is dropped or altered.
+
+## 2. Existing systems to preserve and reuse
+
+### Authentication and profiles
+- `game/js/account.js` creates the existing Supabase client and exposes:
+  - `window.namulAccount.getClient()`
+  - `window.namulAccount.getSession()`
+  - `window.namulAccount.getProfile()`
+  - `window.namulAccount.toast()`
+- The page uses the existing Supabase Auth session and `public.profiles` nickname.
+- The replacement must reuse this client/session; it must not create a second login or registration flow.
+
+### Administrator authorization
+- `supabase/namulgame-admin.sql` defines `public.namul_admins` and `public.namul_is_admin()`.
+- Existing admin RPCs perform server-side `namul_is_admin()` checks.
+- `game/js/admin.js` invokes those existing RPCs.
+- New investment admin RPCs must call the same server-side authorization function. A client-side admin flag is not sufficient.
+
+### Namul Coin and other game systems
+- Existing Namul Coin logic is in the account/social/admin SQL and JavaScript.
+- `namulgame-festival-2027.sql` includes `stock` as a `game_key` for festival mission/reward tracking. This is a game identifier, not an investment account or stock ledger.
+- The replacement must not alter `profiles.namul_coins`, `namul_coin_ledger`, festival rewards, game saves, or unrelated game routes.
+
+## 3. Tracked investment-related components
+
+| Component | Finding | Replacement treatment |
+|---|---|---|
+| `game/html/stock.html` | Existing investment UI and all client-side logic | Replace in place; keep URL |
+| `index.html` | Existing card routes to stock.html | Keep route; update card naming/copy only if needed |
+| `game/js/account.js` | Existing Supabase auth and profile session | Reuse; do not replace |
+| `game/js/admin.js` | Existing site admin console | Preserve; investment admin can be a separate panel/route protected by existing RPC authorization |
+| `supabase/namulgame-account.sql` | Profiles and cloud saves | Preserve |
+| `supabase/namulgame-admin.sql` | Existing admin roles and admin RPCs | Preserve and reuse `namul_is_admin()` |
+| `supabase/namulgame-social.sql` | Namul Coin and social economy | Preserve |
+| `supabase/namulgame-festival-2027.sql` | Festival points/rewards; accepts stock as a game key | Preserve |
+
+No investment-specific table, view, trigger, or RPC was found in the tracked SQL files.
+
+## 4. Target architecture
+
+1. Keep `/game/html/stock.html` as the sole investment entry point and replace its contents with NAMUL INVESTMENT LAB.
+2. Reuse the existing Supabase client and authenticated user from `window.namulAccount`.
+3. Add investment-only SQL tables with a separate account namespace. All balances, positions, orders, and ledger entries remain separate from Namul Coins.
+4. Route all money/position/order mutations through SECURITY DEFINER database RPCs that validate `auth.uid()`, ownership, available balances, asset state, quote freshness, idempotency keys, and administrator authority.
+5. Use an append-only investment ledger as the audit source; keep current account/position rows as transactionally maintained projections.
+6. Give each competition a distinct account with its own opening capital. Competition balances and positions must never share the user's personal account.
+7. Provide a server-side Cloudflare Pages Function for public quote-provider access and controlled quote ingestion. Do not place a Supabase service-role key in browser code or Git.
+8. Use free, keyless upstream market endpoints where available. Treat these as best-effort sources, label the provider and source timestamp, and show stale/unavailable status instead of fabricating a real quote. Simulated instruments run independently in the database.
+9. Keep light/dark theme selection local to the investment UI and optimize layouts for desktop and mobile.
+
+## 5. Database migration and safety plan
+
+- Add new objects under a dedicated `namul_investment_*` namespace.
+- Do not drop or rewrite existing tables as part of the first migration.
+- Create the personal account idempotently with KRW 10,000,000 only when no personal account exists. Never reset an existing account balance.
+- Since the checked-in legacy investment page has no durable server-side account data, there is no confirmed persistent legacy portfolio/ledger to import from source control.
+- Before production activation, inspect the live Supabase `public` schema for untracked legacy investment objects and inspect `game_saves` for any manually stored legacy payloads. If any are found, write a dedicated, reviewable migration that copies them without deleting the source.
+- Verify account count, cash balances, position quantities, and ledger totals before switching the production route.
+- Keep rollback possible by retaining the old page in Git history and leaving any legacy database objects intact until post-deployment validation is complete.
+
+## 6. Known blocker / verification boundary
+
+The GitHub repository and tracked SQL files are readable, but the live Supabase database catalog and live user rows are not exposed by the GitHub connection. This audit therefore cannot certify whether a manually created, untracked investment table exists in production. The implementation must be additive and must not attempt destructive cleanup based only on repository contents.
+
+## 7. Implementation sequence
+
+1. Add the isolated investment schema, indexes, RLS policies, and transaction/admin RPCs.
+2. Add a responsive light/dark NAMUL INVESTMENT LAB UI at the existing stock route.
+3. Add simulated-market updates and quote-source/freshness handling.
+4. Add best-effort real quote ingestion through a server-side Pages Function; real instruments remain unavailable for trading when their stored quote is missing or stale.
+5. Add market/limit orders, cancellation, fees, positions, P/L, dividends, FX, watchlist, and account statements.
+6. Add daily/weekly/monthly/season competitions with isolated accounts and return-based rankings.
+7. Add investment admin tools protected by the existing server-side admin role.
+8. Run static checks and review all DB functions and migration assumptions before opening a PR. Do not deploy or merge to `main` until the live Supabase schema is checked and the migration is validated.
