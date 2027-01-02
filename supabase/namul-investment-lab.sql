@@ -1640,3 +1640,262 @@ grant execute on function public.namul_investment_admin_anomalies() to authentic
 
 revoke all on function public.namul_investment_admin_list_assets() from public;
 grant execute on function public.namul_investment_admin_list_assets() to authenticated;
+
+
+-- ---------------------------------------------------------------------------
+-- HARDENING PATCH (2027-01-02)
+-- Idempotent admin operations and competition-close settlement.
+-- This section is intentionally additive and does not touch Namul Coin tables.
+-- ---------------------------------------------------------------------------
+
+alter table public.namul_investment_dividend_events
+  add column if not exists idempotency_key uuid;
+
+create unique index if not exists namul_investment_dividend_idempotency_unique
+  on public.namul_investment_dividend_events(idempotency_key)
+  where idempotency_key is not null;
+
+-- Release all reserved cash/shares when a competition ends, for every participant.
+create or replace function public.namul_investment_settle_competition_pending(p_competition_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  o public.namul_investment_orders%rowtype;
+  v_count integer := 0;
+begin
+  if p_competition_id is null then return 0; end if;
+
+  for o in
+    select ord.*
+    from public.namul_investment_orders ord
+    join public.namul_investment_accounts acc on acc.id=ord.account_id
+    where acc.account_type='competition'
+      and acc.competition_id=p_competition_id
+      and ord.status='pending'
+    order by ord.created_at
+    for update of ord
+  loop
+    if o.side='buy' then
+      if o.currency='KRW' then
+        update public.namul_investment_accounts
+          set reserved_krw=greatest(0,reserved_krw-o.reserved_cash),updated_at=now()
+          where id=o.account_id;
+      else
+        update public.namul_investment_accounts
+          set reserved_usd=greatest(0,reserved_usd-o.reserved_cash),updated_at=now()
+          where id=o.account_id;
+      end if;
+    else
+      update public.namul_investment_positions
+        set reserved_quantity=greatest(0,reserved_quantity-o.reserved_quantity),updated_at=now()
+        where account_id=o.account_id and asset_key=o.asset_key;
+    end if;
+
+    update public.namul_investment_orders
+      set status='cancelled',updated_at=now()
+      where id=o.id and status='pending';
+    if found then v_count:=v_count+1; end if;
+  end loop;
+
+  return v_count;
+end;
+$function$;
+
+create or replace function public.namul_investment_on_competition_ended()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+begin
+  perform public.namul_investment_settle_competition_pending(new.id);
+  perform public.namul_investment_capture_hall_of_fame(new.id);
+  return new;
+end;
+$function$;
+
+drop trigger if exists namul_investment_competition_end_settlement
+  on public.namul_investment_competitions;
+create trigger namul_investment_competition_end_settlement
+after update of status on public.namul_investment_competitions
+for each row
+when (new.status='ended' and old.status is distinct from new.status)
+execute function public.namul_investment_on_competition_ended();
+
+-- Idempotent administrator cash adjustment. The legacy 4-argument signature
+-- remains available as a compatibility wrapper; new clients pass a UUID key.
+create or replace function public.namul_investment_admin_adjust_cash(
+  p_user_id uuid,
+  p_amount_krw numeric,
+  p_reason text,
+  p_competition_id uuid,
+  p_idempotency_key uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_account public.namul_investment_accounts%rowtype;
+  v_balance numeric(24,2);
+  v_prior public.namul_investment_ledger%rowtype;
+begin
+  if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+  if p_user_id is null or p_amount_krw is null or p_amount_krw=0 or abs(p_amount_krw)>100000000 then
+    raise exception 'INVALID_AMOUNT';
+  end if;
+  if char_length(btrim(coalesce(p_reason,'')))<2 then raise exception 'INVALID_REASON'; end if;
+  if p_idempotency_key is null then raise exception 'IDEMPOTENCY_KEY_REQUIRED'; end if;
+
+  perform pg_advisory_xact_lock(hashtext(p_user_id::text||':'||p_idempotency_key::text));
+  select * into v_prior from public.namul_investment_ledger
+    where user_id=p_user_id and idempotency_key=p_idempotency_key;
+  if found then
+    select * into v_account from public.namul_investment_accounts
+      where id=v_prior.account_id;
+    return jsonb_build_object('ok',true,'duplicate',true,'balance_krw',v_account.cash_krw,'ledger_id',v_prior.id);
+  end if;
+
+  select * into v_account from public.namul_investment_accounts
+    where user_id=p_user_id
+      and ((p_competition_id is null and account_type='personal')
+        or (p_competition_id is not null and account_type='competition' and competition_id=p_competition_id))
+    for update;
+  if not found then raise exception 'ACCOUNT_NOT_FOUND'; end if;
+  if v_account.cash_krw+p_amount_krw<v_account.reserved_krw then raise exception 'INSUFFICIENT_BALANCE'; end if;
+
+  update public.namul_investment_accounts
+    set cash_krw=cash_krw+p_amount_krw,updated_at=now()
+    where id=v_account.id returning cash_krw into v_balance;
+
+  insert into public.namul_investment_ledger(
+    user_id,account_id,event_type,currency,cash_delta,memo,metadata,idempotency_key
+  ) values (
+    p_user_id,v_account.id,'admin_adjustment','KRW',p_amount_krw,left(btrim(p_reason),200),
+    jsonb_build_object('actor_id',auth.uid()),p_idempotency_key
+  );
+
+  insert into public.namul_investment_admin_audit(actor_id,action,target_user_id,account_id,details)
+  values(auth.uid(),'cash_adjustment',p_user_id,v_account.id,
+    jsonb_build_object('amount_krw',p_amount_krw,'reason',p_reason,'idempotency_key',p_idempotency_key));
+
+  return jsonb_build_object('ok',true,'duplicate',false,'balance_krw',v_balance);
+end;
+$function$;
+
+-- Backward-compatible legacy signature; each direct legacy invocation is a
+-- distinct intentional adjustment. Updated UI uses the 5-argument function.
+create or replace function public.namul_investment_admin_adjust_cash(
+  p_user_id uuid,p_amount_krw numeric,p_reason text,p_competition_id uuid default null
+)
+returns jsonb
+language sql
+security definer
+set search_path = public, pg_temp
+as $function$
+  select public.namul_investment_admin_adjust_cash(
+    p_user_id,p_amount_krw,p_reason,p_competition_id,gen_random_uuid()
+  );
+$function$;
+
+-- Idempotent dividend event: a repeated request with the same key returns the
+-- original event and does not credit any account a second time.
+create or replace function public.namul_investment_admin_pay_dividend(
+  p_asset_key text,p_amount_per_share numeric,p_currency text,p_idempotency_key uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  r record;
+  v_total numeric(28,8) := 0;
+  v_event uuid;
+  v_amount numeric(28,8);
+  v_existing public.namul_investment_dividend_events%rowtype;
+begin
+  if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+  if p_amount_per_share is null or p_amount_per_share<=0 then raise exception 'INVALID_DIVIDEND'; end if;
+  if p_currency not in ('KRW','USD') then raise exception 'INVALID_CURRENCY'; end if;
+  if p_idempotency_key is null then raise exception 'IDEMPOTENCY_KEY_REQUIRED'; end if;
+  if not exists(select 1 from public.namul_investment_assets where asset_key=p_asset_key and currency=p_currency) then
+    raise exception 'ASSET_CURRENCY_MISMATCH';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtext('dividend:'||p_idempotency_key::text));
+  select * into v_existing from public.namul_investment_dividend_events
+    where idempotency_key=p_idempotency_key;
+  if found then
+    select coalesce(sum((l.metadata->>'paid_amount')::numeric),0) into v_total
+    from public.namul_investment_ledger l
+    where l.metadata->>'dividend_event_id'=v_existing.id::text;
+    return jsonb_build_object('ok',true,'duplicate',true,'event_id',v_existing.id,
+      'total_paid',v_total,'currency',v_existing.currency);
+  end if;
+
+  insert into public.namul_investment_dividend_events(
+    asset_key,amount_per_share,currency,created_by,idempotency_key
+  ) values(p_asset_key,p_amount_per_share,p_currency,auth.uid(),p_idempotency_key)
+  returning id into v_event;
+
+  for r in
+    select p.account_id,p.quantity,a.user_id
+    from public.namul_investment_positions p
+    join public.namul_investment_accounts a on a.id=p.account_id
+    where p.asset_key=p_asset_key and p.quantity>0
+    for update of p,a
+  loop
+    v_amount:=round(r.quantity*p_amount_per_share,8);
+    if p_currency='KRW' then
+      update public.namul_investment_accounts set cash_krw=cash_krw+v_amount,updated_at=now() where id=r.account_id;
+    else
+      update public.namul_investment_accounts set cash_usd=cash_usd+v_amount,updated_at=now() where id=r.account_id;
+    end if;
+    insert into public.namul_investment_ledger(
+      user_id,account_id,asset_key,event_type,currency,quantity,price,gross_amount,
+      cash_delta,memo,metadata
+    ) values(
+      r.user_id,r.account_id,p_asset_key,'dividend',p_currency,r.quantity,
+      p_amount_per_share,v_amount,v_amount,'배당금 지급',
+      jsonb_build_object('dividend_event_id',v_event,'paid_amount',v_amount)
+    );
+    v_total:=v_total+v_amount;
+  end loop;
+
+  insert into public.namul_investment_admin_audit(actor_id,action,details)
+  values(auth.uid(),'dividend_pay',jsonb_build_object(
+    'dividend_event_id',v_event,'asset_key',p_asset_key,
+    'amount_per_share',p_amount_per_share,'total_paid',v_total,
+    'idempotency_key',p_idempotency_key
+  ));
+
+  return jsonb_build_object('ok',true,'duplicate',false,'event_id',v_event,
+    'total_paid',v_total,'currency',p_currency);
+end;
+$function$;
+
+-- Backward-compatible legacy dividend signature.
+create or replace function public.namul_investment_admin_pay_dividend(
+  p_asset_key text,p_amount_per_share numeric,p_currency text default 'KRW'
+)
+returns jsonb
+language sql
+security definer
+set search_path = public, pg_temp
+as $function$
+  select public.namul_investment_admin_pay_dividend(
+    p_asset_key,p_amount_per_share,p_currency,gen_random_uuid()
+  );
+$function$;
+
+revoke all on function public.namul_investment_settle_competition_pending(uuid) from public,anon,authenticated;
+revoke all on function public.namul_investment_on_competition_ended() from public,anon,authenticated;
+revoke all on function public.namul_investment_admin_adjust_cash(uuid,numeric,text,uuid,uuid) from public;
+revoke all on function public.namul_investment_admin_pay_dividend(text,numeric,text,uuid) from public;
+grant execute on function public.namul_investment_admin_adjust_cash(uuid,numeric,text,uuid,uuid) to authenticated;
+grant execute on function public.namul_investment_admin_pay_dividend(text,numeric,text,uuid) to authenticated;
