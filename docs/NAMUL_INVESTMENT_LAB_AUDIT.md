@@ -129,3 +129,55 @@ Sources checked:
 - Twelve Data pricing/usage limits: https://twelvedata.com/pricing
 - Alpha Vantage API key and rate-limit guidance: https://www.alphavantage.co/support/api-key/
 - Cloudflare Pages Functions secrets: https://developers.cloudflare.com/pages/functions/bindings/
+
+
+## 8. Implementation branch and files
+
+Implementation branch: `feature/namul-investment-lab`
+
+The following files have been added or replaced on this branch:
+
+| Path | Change |
+|---|---|
+| `game/html/stock.html` | Replaced the old volatile stock-game UI in place. Existing URL is retained. |
+| `assets/style/investment-lab.css` | New responsive professional UI, light/dark theme, mobile layout. |
+| `game/js/investment-lab.js` | Existing Supabase session reuse, market, portfolios, orders, FX, competitions, hall of fame and admin UI. |
+| `supabase/namul-investment-lab.sql` | New isolated schema, RLS, ledger, order RPCs, competition and admin RPCs. |
+| `supabase/namul-investment-preflight.sql` | Read-only query to inspect possible untracked legacy Supabase objects before migration. |
+| `functions/api/investment/quotes.js` | Authenticated Cloudflare Pages Function for server-side market quote ingestion. |
+| `index.html` | Existing home card now advertises NAMUL INVESTMENT LAB and keeps the stock.html route. |
+
+## 9. Deployment configuration
+
+Before market ingestion can operate, configure Cloudflare Pages environment variables/secrets:
+
+- `SUPABASE_URL`: existing Supabase project URL.
+- `SUPABASE_ANON_KEY`: existing public anon key.
+- `SUPABASE_SERVICE_ROLE_KEY`: existing service-role key, as a **server-only encrypted secret**. Never add it to Git, HTML or browser JavaScript.
+- `DATA_GO_KR_SERVICE_KEY`: optional public-data-portal service key for Korean end-of-day prices.
+- `DATA_GO_KR_ENDPOINT`: optional override if the public-data-portal endpoint needs to be changed.
+
+No paid provider is required by this branch. The free public sources currently wired are the Financial Services Commission daily stock data endpoint, Binance's documented public spot-price endpoint, and Frankfurter's ECB reference FX rate. These sources have different update intervals, so their source timestamp is displayed and used for stale-quote checks.
+
+US exchange equities and global ETFs are deliberately **not** assigned fake prices. Until a source with suitable public display and redistribution rights is configured, those real-market quote rows remain absent and trading on those instruments is blocked. The seeded independent NAMUL simulated market works separately.
+
+## 10. Required production preflight and migration sequence
+
+1. Open `supabase/namul-investment-preflight.sql` in the production Supabase SQL Editor and run it read-only.
+2. Review the returned table names, columns, RPCs, policies, and game-save key names. Any untracked legacy investment object must be understood before proceeding.
+3. Confirm the production project has the expected existing `profiles`, `game_saves`, `namul_coin_ledger`, and `namul_is_admin()` objects. Do not modify their definitions as part of this work.
+4. After reviewing the preflight output, apply `supabase/namul-investment-lab.sql`.
+5. Configure the Cloudflare Pages secrets above and deploy the feature branch to a preview environment.
+6. Validate OAuth login, personal-account creation, new-account initial funding, paper trades, idempotency, limit order reservation/cancellation, FX, isolated competition accounts, administrator checks, and the Hall of Fame.
+7. Compare the before/after database catalog and test balances. Keep all pre-existing investment-looking tables and save rows intact until any migration is explicitly validated.
+8. Only then promote the preview to production.
+
+## 11. Validation status and known limitations
+
+- GitHub branch updates completed; the `main` branch was not modified.
+- Static JavaScript parse check passed for `game/js/investment-lab.js`.
+- Static JavaScript parse check passed for the Pages Function after normalizing its ESM export for the parser.
+- A static check confirmed that every `$("...")` element reference in the investment client has a matching HTML ID.
+- These checks are not a browser integration test or a PostgreSQL execution test. The SQL migration has **not** been applied to a Supabase database and no live account or order has been modified.
+- No full Cloudflare Pages build/deploy test has been run.
+- No live Supabase database catalog was accessible during the GitHub audit. Do not assume no manual legacy investment objects exist merely because none are tracked in Git.
