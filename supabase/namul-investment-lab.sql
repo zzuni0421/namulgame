@@ -195,6 +195,7 @@ alter table public.namul_investment_ledger enable row level security;
 alter table public.namul_investment_watchlist enable row level security;
 alter table public.namul_investment_dividend_events enable row level security;
 alter table public.namul_investment_admin_audit enable row level security;
+alter table public.namul_investment_market_state enable row level security;
 
 drop policy if exists namul_investment_market_read on public.namul_investment_assets;
 create policy namul_investment_market_read on public.namul_investment_assets
@@ -245,6 +246,7 @@ revoke all on public.namul_investment_positions from anon, authenticated;
 revoke all on public.namul_investment_orders from anon, authenticated;
 revoke all on public.namul_investment_ledger from anon, authenticated;
 revoke all on public.namul_investment_admin_audit from anon, authenticated;
+revoke all on public.namul_investment_market_state from anon, authenticated;
 grant select on public.namul_investment_accounts to authenticated;
 grant select on public.namul_investment_positions to authenticated;
 grant select on public.namul_investment_orders to authenticated;
@@ -261,7 +263,7 @@ insert into public.namul_investment_assets
 (asset_key,symbol,name,market,exchange,currency,asset_type,is_simulated,provider_code,provider_symbol)
 values
 ('kr-samsung','005930','삼성전자','KOSPI','KRX','KRW','stock',false,'DATA_GO_KR','005930'),
-('kr-sk hynix','000660','SK하이닉스','KOSPI','KRX','KRW','stock',false,'DATA_GO_KR','000660'),
+('kr-sk-hynix','000660','SK하이닉스','KOSPI','KRX','KRW','stock',false,'DATA_GO_KR','000660'),
 ('kr-naver','035420','NAVER','KOSPI','KRX','KRW','stock',false,'DATA_GO_KR','035420'),
 ('kr-kakao','035720','카카오','KOSPI','KRX','KRW','stock',false,'DATA_GO_KR','035720'),
 ('kr-ecopro','086520','에코프로','KOSDAQ','KRX','KRW','stock',false,'DATA_GO_KR','086520'),
@@ -301,6 +303,13 @@ declare
   v_start numeric(24,2) := 10000000;
 begin
   if v_user is null then raise exception 'AUTH_REQUIRED'; end if;
+
+  update public.namul_investment_competitions
+    set status='ended'
+    where status in ('active','scheduled') and ends_at<=now();
+  update public.namul_investment_competitions
+    set status='active'
+    where status='scheduled' and starts_at<=now() and ends_at>now();
 
   if p_competition_id is null then
     insert into public.namul_investment_accounts(user_id,account_type,cash_krw,initial_capital_krw)
@@ -418,7 +427,10 @@ begin
       where a.asset_key=o.asset_key and a.is_active=true
       for update of q;
     if not found or v_quote.status <> 'live' then continue; end if;
-    if (v_quote.quote_kind='real' and v_quote.received_at < now()-interval '5 days')
+    if (v_quote.quote_kind='real' and (
+          (v_quote.asset_type='crypto' and v_quote.received_at < now()-interval '15 minutes')
+          or (v_quote.asset_type<>'crypto' and v_quote.received_at < now()-interval '5 days')
+        ))
        or (v_quote.quote_kind='simulated' and v_quote.received_at < now()-interval '15 minutes') then
       continue;
     end if;
@@ -570,11 +582,17 @@ begin
   select * into v_asset from public.namul_investment_assets
     where asset_key=p_asset_key and is_active=true;
   if not found then raise exception 'ASSET_UNAVAILABLE'; end if;
+  if v_asset.asset_type in ('stock','etf') and p_quantity <> trunc(p_quantity) then
+    raise exception 'WHOLE_SHARES_REQUIRED';
+  end if;
 
   select * into v_quote from public.namul_investment_quotes
     where asset_key=p_asset_key for update;
   if not found or v_quote.status <> 'live' then raise exception 'QUOTE_UNAVAILABLE'; end if;
-  if (v_quote.quote_kind='real' and v_quote.received_at < now()-interval '5 days')
+  if (v_quote.quote_kind='real' and (
+        (v_asset.asset_type='crypto' and v_quote.received_at < now()-interval '15 minutes')
+        or (v_asset.asset_type<>'crypto' and v_quote.received_at < now()-interval '5 days')
+      ))
      or (v_quote.quote_kind='simulated' and v_quote.received_at < now()-interval '15 minutes') then
     raise exception 'QUOTE_STALE';
   end if;
@@ -825,6 +843,156 @@ begin
 end;
 $function$;
 
+create or replace function public.namul_investment_admin_list_accounts(p_query text default null)
+returns table(
+  account_id uuid,
+  user_id uuid,
+  nickname text,
+  account_type text,
+  competition_id uuid,
+  cash_krw numeric,
+  cash_usd numeric,
+  total_value_krw numeric,
+  return_percent numeric
+)
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare v_query text := lower(btrim(coalesce(p_query,'')));
+begin
+  if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+  return query
+  with fx as (
+    select rate from public.namul_investment_fx_rates
+    where currency_pair='USD_KRW' and status='live'
+    order by received_at desc limit 1
+  ),
+  totals as (
+    select a.id,a.user_id,coalesce(p.nickname,'닉네임 없음') as nick,
+      a.account_type,a.competition_id,a.cash_krw,a.cash_usd,a.initial_capital_krw,
+      a.cash_krw+(a.cash_usd*coalesce((select rate from fx),0))
+        +coalesce(sum(pos.quantity*q.price_krw),0) as total_value
+    from public.namul_investment_accounts a
+    left join public.profiles p on p.user_id=a.user_id
+    left join public.namul_investment_positions pos on pos.account_id=a.id
+    left join public.namul_investment_quotes q on q.asset_key=pos.asset_key and q.status='live'
+    group by a.id,a.user_id,p.nickname,a.account_type,a.competition_id,
+      a.cash_krw,a.cash_usd,a.initial_capital_krw
+  )
+  select t.id,t.user_id,t.nick,t.account_type,t.competition_id,t.cash_krw,t.cash_usd,
+    round(t.total_value,2),round(((t.total_value/t.initial_capital_krw)-1)*100,4)
+  from totals t
+  where v_query='' or lower(t.nick) like '%'||v_query||'%' or t.user_id::text like '%'||v_query||'%'
+  order by t.total_value desc
+  limit 200;
+end;
+$function$;
+
+create or replace function public.namul_investment_admin_recent_orders(p_limit integer default 100)
+returns table(
+  order_id uuid,user_id uuid,nickname text,asset_key text,symbol text,
+  side text,order_type text,quantity numeric,status text,fill_price numeric,created_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+begin
+  if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+  return query
+  select o.id,o.user_id,coalesce(p.nickname,'닉네임 없음'),o.asset_key,a.symbol,
+    o.side,o.order_type,o.quantity,o.status,o.fill_price,o.created_at
+  from public.namul_investment_orders o
+  left join public.profiles p on p.user_id=o.user_id
+  left join public.namul_investment_assets a on a.asset_key=o.asset_key
+  order by o.created_at desc
+  limit greatest(1,least(coalesce(p_limit,100),500));
+end;
+$function$;
+
+create or replace function public.namul_investment_admin_audit_log(p_limit integer default 100)
+returns table(id bigint,actor_id uuid,action text,target_user_id uuid,account_id uuid,details jsonb,created_at timestamptz)
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+begin
+  if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+  return query
+  select a.id,a.actor_id,a.action,a.target_user_id,a.account_id,a.details,a.created_at
+  from public.namul_investment_admin_audit a
+  order by a.created_at desc
+  limit greatest(1,least(coalesce(p_limit,100),500));
+end;
+$function$;
+
+create or replace function public.namul_investment_admin_set_asset_active(p_asset_key text,p_is_active boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+begin
+  if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+  update public.namul_investment_assets
+    set is_active=p_is_active,updated_at=now()
+    where asset_key=p_asset_key;
+  if not found then raise exception 'ASSET_NOT_FOUND'; end if;
+  insert into public.namul_investment_admin_audit(actor_id,action,details)
+    values(auth.uid(),'asset_status',jsonb_build_object('asset_key',p_asset_key,'is_active',p_is_active));
+end;
+$function$;
+
+create or replace function public.namul_investment_admin_set_simulated_price(p_asset_key text,p_price numeric)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare v_old_price numeric;
+begin
+  if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+  if p_price is null or p_price<=0 or p_price>1000000000000 then raise exception 'INVALID_PRICE'; end if;
+  if not exists(select 1 from public.namul_investment_assets where asset_key=p_asset_key and is_simulated=true) then
+    raise exception 'SIMULATED_ASSET_REQUIRED';
+  end if;
+
+  select price into v_old_price from public.namul_investment_quotes
+    where asset_key=p_asset_key for update;
+  if not found then raise exception 'QUOTE_NOT_FOUND'; end if;
+
+  update public.namul_investment_quotes
+    set previous_close=price,price=p_price,price_krw=p_price,
+      change_percent=round(((p_price/v_old_price)-1)*100,4),
+      source='NAMUL ADMIN SIMULATION',quote_kind='simulated',status='live',
+      source_timestamp=now(),received_at=now()
+    where asset_key=p_asset_key;
+
+  insert into public.namul_investment_admin_audit(actor_id,action,details)
+    values(auth.uid(),'simulated_price_change',jsonb_build_object('asset_key',p_asset_key,'old_price',v_old_price,'new_price',p_price));
+
+  return jsonb_build_object('ok',true,'old_price',v_old_price,'new_price',p_price);
+end;
+$function$;
+
+create or replace function public.namul_investment_admin_end_competition(p_competition_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+begin
+  if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+  update public.namul_investment_competitions
+    set status='ended'
+    where id=p_competition_id and status in ('scheduled','active');
+  if not found then raise exception 'COMPETITION_NOT_FOUND_OR_ENDED'; end if;
+  insert into public.namul_investment_admin_audit(actor_id,action,details)
+    values(auth.uid(),'competition_end',jsonb_build_object('competition_id',p_competition_id));
+end;
+$function$;
+
 create or replace function public.namul_investment_admin_pay_dividend(
   p_asset_key text,p_amount_per_share numeric,p_currency text default 'KRW'
 )
@@ -898,3 +1066,16 @@ grant execute on function public.namul_investment_competition_leaderboard(uuid) 
 grant execute on function public.namul_investment_admin_adjust_cash(uuid,numeric,text,uuid) to authenticated;
 grant execute on function public.namul_investment_admin_create_competition(text,text,timestamptz,timestamptz,numeric) to authenticated;
 grant execute on function public.namul_investment_admin_pay_dividend(text,numeric,text) to authenticated;
+
+revoke all on function public.namul_investment_admin_list_accounts(text) from public;
+revoke all on function public.namul_investment_admin_recent_orders(integer) from public;
+revoke all on function public.namul_investment_admin_audit_log(integer) from public;
+revoke all on function public.namul_investment_admin_set_asset_active(text,boolean) from public;
+revoke all on function public.namul_investment_admin_set_simulated_price(text,numeric) from public;
+revoke all on function public.namul_investment_admin_end_competition(uuid) from public;
+grant execute on function public.namul_investment_admin_list_accounts(text) to authenticated;
+grant execute on function public.namul_investment_admin_recent_orders(integer) to authenticated;
+grant execute on function public.namul_investment_admin_audit_log(integer) to authenticated;
+grant execute on function public.namul_investment_admin_set_asset_active(text,boolean) to authenticated;
+grant execute on function public.namul_investment_admin_set_simulated_price(text,numeric) to authenticated;
+grant execute on function public.namul_investment_admin_end_competition(uuid) to authenticated;
