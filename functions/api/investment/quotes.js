@@ -154,16 +154,55 @@ async function loadKrxQuotes(env, assets) {
 
 async function loadCryptoQuotes(env, assets, fx) {
   let updated = 0;
+  const errors = [];
+  const hosts = [
+    "https://data-api.binance.vision",
+    "https://api.binance.com",
+    "https://api-gcp.binance.com"
+  ];
+
   for (const asset of assets) {
+    const symbol = asset.provider_symbol || asset.symbol;
+    let price = null;
+    let lastError = "NO_VALID_PRICE";
+    let usedHost = null;
+
+    for (const host of hosts) {
+      try {
+        const response = await fetch(
+          host + "/api/v3/ticker/price?symbol=" + encodeURIComponent(symbol),
+          { headers: { accept: "application/json" }, signal: AbortSignal.timeout(8000) }
+        );
+        const raw = await response.text();
+        if (!response.ok) {
+          lastError = "HTTP_" + response.status + (raw ? ": " + raw.slice(0, 120) : "");
+          continue;
+        }
+        let data;
+        try { data = JSON.parse(raw); } catch { lastError = "INVALID_JSON"; continue; }
+        const candidate = toNumber(data?.price);
+        if (!candidate || String(data?.symbol || "").toUpperCase() !== String(symbol).toUpperCase()) {
+          lastError = data?.msg ? String(data.msg).slice(0, 160) : "INVALID_PRICE_PAYLOAD";
+          continue;
+        }
+        price = candidate;
+        usedHost = host;
+        break;
+      } catch (error) {
+        lastError = String(error?.name || "FETCH_ERROR") + ": " + String(error?.message || error).slice(0, 140);
+      }
+    }
+
+    if (!price) {
+      errors.push({ symbol, reason: lastError });
+      continue;
+    }
+    if (!fx) {
+      errors.push({ symbol, reason: "FX_UNAVAILABLE" });
+      continue;
+    }
+
     try {
-      const symbol = asset.provider_symbol || asset.symbol;
-      const response = await fetch("https://api.binance.com/api/v3/ticker/price?symbol=" + encodeURIComponent(symbol), {
-        headers: { accept: "application/json" }
-      });
-      if (!response.ok) continue;
-      const data = await response.json();
-      const price = toNumber(data?.price);
-      if (!price || !fx) continue;
       const now = new Date().toISOString();
       await saveQuote(env, {
         asset_key: asset.asset_key,
@@ -176,14 +215,14 @@ async function loadCryptoQuotes(env, assets, fx) {
         status: "live",
         source_timestamp: now,
         received_at: now,
-        metadata: { providerSymbol: symbol, quoteCurrency: "USDT" }
+        metadata: { providerSymbol: symbol, quoteCurrency: "USDT", endpoint: usedHost }
       });
       updated++;
     } catch (error) {
-      console.warn("[Investment Lab] crypto quote unavailable", asset.symbol, error);
+      errors.push({ symbol, reason: "SAVE_FAILED: " + String(error?.message || error).slice(0, 180) });
     }
   }
-  return { updated, unavailable: assets.length - updated };
+  return { updated, unavailable: assets.length - updated, ...(errors.length ? { errors } : {}) };
 }
 
 export async function onRequest(context) {
@@ -267,16 +306,22 @@ export async function onRequest(context) {
       !a.is_simulated && ["NYSE", "NASDAQ", "GLOBAL_ETF"].includes(a.market) && a.provider_code === "US_PROVIDER"
     ).length;
 
-    const message = "한국 종가 " + krxResult.updated + "개 갱신 · 가상자산 " +
-      cryptoResult.updated + "개 갱신 · 미국 시세 " + unavailableUs +
-      "개는 공개 표시 권한이 확인된 무료 공급원이 없어 미제공";
+    const usReason = "NO_VERIFIED_FREE_PUBLIC_DISPLAY_PROVIDER";
+    const message = [
+      "한국 주식 " + krxResult.updated + "/" + krx.length + "개 갱신" +
+        (krxResult.reason ? " (" + krxResult.reason + ")" : ""),
+      "가상자산 " + cryptoResult.updated + "/" + crypto.length + "개 갱신" +
+        (cryptoResult.unavailable ? " (실패 " + cryptoResult.unavailable + "개)" : ""),
+      "미국 주식·ETF " + unavailableUs + "개 미제공 (검증된 무료 공개표시 공급원 미연결)",
+      "환율 " + (fx ? "정상" : "미제공")
+    ].join(" · ");
 
     return json({
       refreshed: true,
       krx: krxResult,
       crypto: cryptoResult,
       fx: fx ? { status: "live", rate: fx } : { status: "unavailable", reason: fxError },
-      us: { updated: 0, unavailable: unavailableUs, reason: "PUBLIC_DISPLAY_PROVIDER_NOT_CONFIGURED" },
+      us: { updated: 0, unavailable: unavailableUs, reason: usReason },
       message
     });
   } catch (error) {
