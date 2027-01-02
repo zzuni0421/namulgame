@@ -332,17 +332,11 @@ export async function onRequest(context) {
           })
     ]);
 
-    const unavailableUs = (assets || []).filter(a =>
-      !a.is_simulated && ["NYSE", "NASDAQ", "GLOBAL_ETF"].includes(a.market) && a.provider_code === "US_PROVIDER"
-    ).length;
-
-    const usReason = "NO_VERIFIED_FREE_PUBLIC_DISPLAY_PROVIDER";
     const message = [
       "한국 주식 " + krxResult.updated + "/" + krx.length + "개 갱신" +
         (krxResult.reason ? " (" + krxResult.reason + ")" : ""),
       "가상자산 " + cryptoResult.updated + "/" + crypto.length + "개 갱신" +
         (cryptoResult.unavailable ? " (실패 " + cryptoResult.unavailable + "개)" : ""),
-      "미국 주식·ETF " + unavailableUs + "개 미제공 (검증된 무료 공개표시 공급원 미연결)",
       "환율 " + (fx ? "정상" : "미제공")
     ].join(" · ");
 
@@ -355,7 +349,6 @@ export async function onRequest(context) {
       krx: krxResult,
       crypto: cryptoResult,
       fx: fx ? { status: "live", rate: fx } : { status: "unavailable", reason: fxError },
-      us: { updated: 0, unavailable: unavailableUs, reason: usReason },
       message
     });
   } catch (error) {
