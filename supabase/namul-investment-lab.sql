@@ -1123,6 +1123,9 @@ declare
   v_filled_orders bigint := 0;
   v_total numeric(28,8) := 0;
   v_return numeric(14,4) := 0;
+  v_recorded_initial numeric(28,8) := 0;
+  v_adjustments numeric(28,8) := 0;
+  v_capital_base numeric(28,8) := 0;
 begin
   if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
 
@@ -1169,8 +1172,18 @@ begin
   where o.account_id=v_account.id and o.status='filled';
 
   v_total := v_account.cash_krw + v_account.cash_usd*coalesce(v_fx,0) + v_position_value;
-  if v_account.initial_capital_krw>0 then
-    v_return := ((v_total/v_account.initial_capital_krw)-1)*100;
+  select
+    coalesce(sum(l.cash_delta) filter (where l.event_type='initial_funding'),0),
+    coalesce(sum(l.cash_delta) filter (where l.event_type='admin_adjustment'),0)
+  into v_recorded_initial,v_adjustments
+  from public.namul_investment_ledger l
+  where l.account_id=v_account.id;
+  v_capital_base := case when v_recorded_initial>0
+    then v_recorded_initial+v_adjustments
+    else v_account.initial_capital_krw+v_adjustments
+  end;
+  if v_capital_base>0 then
+    v_return := ((v_total/v_capital_base)-1)*100;
   end if;
 
   return jsonb_build_object(
@@ -1184,7 +1197,7 @@ begin
     'dividends_krw',round(v_dividends,2),
     'fees_krw',round(v_fees,2),
     'equity_krw',round(v_total,2),
-    'initial_capital_krw',v_account.initial_capital_krw,
+    'initial_capital_krw',round(v_capital_base,2),
     'return_percent',round(v_return,4),
     'filled_orders',v_filled_orders,
     'stale_positions',v_stale_positions,
