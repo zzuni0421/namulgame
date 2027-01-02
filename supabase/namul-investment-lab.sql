@@ -145,7 +145,8 @@ create table if not exists public.namul_investment_ledger (
   account_id uuid not null references public.namul_investment_accounts(id) on delete restrict,
   order_id uuid references public.namul_investment_orders(id) on delete restrict,
   asset_key text references public.namul_investment_assets(asset_key) on delete restrict,
-  event_type text not null check (event_type in ('buy','sell','fee','fx','admin_adjustment','dividend')),
+  event_type text not null check (event_type in ('initial_funding','buy','sell','fee','fx','admin_adjustment','dividend')),
+  idempotency_key uuid,
   currency text not null check (currency in ('KRW','USD')),
   quantity numeric(24,8) not null default 0,
   price numeric(28,10) not null default 0,
@@ -160,6 +161,24 @@ create table if not exists public.namul_investment_ledger (
 
 create index if not exists namul_investment_ledger_account_recent
   on public.namul_investment_ledger(account_id, created_at desc, id desc);
+create unique index if not exists namul_investment_ledger_idempotency_unique
+  on public.namul_investment_ledger(user_id,idempotency_key)
+  where idempotency_key is not null;
+
+create or replace function public.namul_investment_prevent_ledger_mutation()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $function$
+begin
+  raise exception 'INVESTMENT_LEDGER_IMMUTABLE';
+end;
+$function$;
+
+drop trigger if exists namul_investment_ledger_immutable on public.namul_investment_ledger;
+create trigger namul_investment_ledger_immutable
+before update or delete on public.namul_investment_ledger
+for each row execute function public.namul_investment_prevent_ledger_mutation();
 
 create table if not exists public.namul_investment_watchlist (
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -412,6 +431,7 @@ declare
   v_user uuid := auth.uid();
   v_account public.namul_investment_accounts%rowtype;
   v_start numeric(24,2) := 10000000;
+  v_created integer := 0;
 begin
   if v_user is null then raise exception 'AUTH_REQUIRED'; end if;
 
@@ -432,8 +452,13 @@ begin
     insert into public.namul_investment_accounts(user_id,account_type,cash_krw,initial_capital_krw)
     values(v_user,'personal',10000000,10000000)
     on conflict (user_id) where account_type = 'personal' do nothing;
+    get diagnostics v_created = row_count;
     select * into v_account from public.namul_investment_accounts
       where user_id=v_user and account_type='personal' for update;
+    if v_created=1 then
+      insert into public.namul_investment_ledger(user_id,account_id,event_type,currency,cash_delta,memo)
+      values(v_user,v_account.id,'initial_funding','KRW',v_account.initial_capital_krw,'개인 모의투자 초기 자본');
+    end if;
   else
     select starting_cash_krw into v_start
       from public.namul_investment_competitions
@@ -444,8 +469,13 @@ begin
     insert into public.namul_investment_accounts(user_id,account_type,competition_id,cash_krw,initial_capital_krw)
     values(v_user,'competition',p_competition_id,v_start,v_start)
     on conflict (user_id,competition_id) where account_type = 'competition' do nothing;
+    get diagnostics v_created = row_count;
     select * into v_account from public.namul_investment_accounts
       where user_id=v_user and account_type='competition' and competition_id=p_competition_id for update;
+    if v_created=1 then
+      insert into public.namul_investment_ledger(user_id,account_id,event_type,currency,cash_delta,memo,metadata)
+      values(v_user,v_account.id,'initial_funding','KRW',v_account.initial_capital_krw,'대회 모의투자 초기 자본',jsonb_build_object('competition_id',p_competition_id));
+    end if;
   end if;
 
   return jsonb_build_object(
@@ -588,7 +618,7 @@ begin
       end if;
 
       insert into public.namul_investment_positions(account_id,asset_key,quantity,average_price,average_cost_krw)
-      values(o.account_id,o.asset_key,o.quantity,v_quote.price,v_quote.price_krw)
+      values(o.account_id,o.asset_key,o.quantity,v_quote.price,round(v_quote.price_krw*1.001,6))
       on conflict(account_id,asset_key) do update
       set average_price=(
             (public.namul_investment_positions.average_price * public.namul_investment_positions.quantity)
@@ -619,7 +649,7 @@ begin
         continue;
       end if;
 
-      v_realized := round((v_quote.price_krw-p.average_cost_krw)*o.quantity,2);
+      v_realized := round((v_quote.price_krw*0.999-p.average_cost_krw)*o.quantity,2);
       v_remaining := p.quantity-o.quantity;
 
       if v_currency='KRW' then
@@ -801,7 +831,7 @@ begin
 end;
 $function$;
 
-create or replace function public.namul_investment_exchange_currency(p_from_currency text,p_amount numeric,p_competition_id uuid default null)
+create or replace function public.namul_investment_exchange_currency(p_from_currency text,p_amount numeric,p_competition_id uuid default null,p_idempotency_key uuid default gen_random_uuid())
 returns jsonb
 language plpgsql
 security definer
@@ -813,10 +843,17 @@ declare
   v_rate numeric(20,8);
   v_fee numeric(24,8);
   v_receive numeric(28,8);
+  v_prior public.namul_investment_ledger%rowtype;
 begin
   if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
   if p_amount is null or p_amount <= 0 then raise exception 'INVALID_AMOUNT'; end if;
   if p_from_currency not in ('KRW','USD') then raise exception 'INVALID_CURRENCY'; end if;
+  if p_idempotency_key is null then raise exception 'IDEMPOTENCY_KEY_REQUIRED'; end if;
+  select * into v_prior from public.namul_investment_ledger
+    where user_id=auth.uid() and idempotency_key=p_idempotency_key;
+  if found then
+    return jsonb_build_object('ok',true,'duplicate',true,'ledger_id',v_prior.id,'metadata',v_prior.metadata);
+  end if;
   v_account := public.namul_investment_get_or_create_account(p_competition_id);
   v_account_id := (v_account->>'account_id')::uuid;
 
@@ -835,8 +872,8 @@ begin
     update public.namul_investment_accounts
       set cash_krw=cash_krw-p_amount,cash_usd=cash_usd+v_receive,updated_at=now()
       where id=v_account_id;
-    insert into public.namul_investment_ledger(user_id,account_id,event_type,currency,gross_amount,fee,cash_delta,memo,metadata)
-      values(auth.uid(),v_account_id,'fx','KRW',p_amount,v_fee,-p_amount,'KRW to USD',jsonb_build_object('received_currency','USD','received_amount',v_receive,'usd_krw',v_rate));
+    insert into public.namul_investment_ledger(user_id,account_id,event_type,currency,gross_amount,fee,cash_delta,memo,metadata,idempotency_key)
+      values(auth.uid(),v_account_id,'fx','KRW',p_amount,v_fee,-p_amount,'KRW to USD',jsonb_build_object('received_currency','USD','received_amount',v_receive,'usd_krw',v_rate),p_idempotency_key);
   else
     if (select cash_usd-reserved_usd from public.namul_investment_accounts where id=v_account_id) < p_amount then
       raise exception 'INSUFFICIENT_CASH';
@@ -845,8 +882,8 @@ begin
     update public.namul_investment_accounts
       set cash_usd=cash_usd-p_amount,cash_krw=cash_krw+v_receive,updated_at=now()
       where id=v_account_id;
-    insert into public.namul_investment_ledger(user_id,account_id,event_type,currency,gross_amount,fee,cash_delta,memo,metadata)
-      values(auth.uid(),v_account_id,'fx','USD',p_amount,v_fee,-p_amount,'USD to KRW',jsonb_build_object('received_currency','KRW','received_amount',v_receive,'usd_krw',v_rate));
+    insert into public.namul_investment_ledger(user_id,account_id,event_type,currency,gross_amount,fee,cash_delta,memo,metadata,idempotency_key)
+      values(auth.uid(),v_account_id,'fx','USD',p_amount,v_fee,-p_amount,'USD to KRW',jsonb_build_object('received_currency','KRW','received_amount',v_receive,'usd_krw',v_rate),p_idempotency_key);
   end if;
 
   return jsonb_build_object('ok',true,'from_currency',p_from_currency,'amount',p_amount,'received_amount',v_receive,'fx_rate',v_rate,'fee',v_fee);
@@ -1297,7 +1334,7 @@ revoke all on function public.namul_investment_tick_simulated_market() from publ
 revoke all on function public.namul_investment_process_pending_orders(text) from public;
 revoke all on function public.namul_investment_place_order(text,text,text,numeric,numeric,uuid,uuid) from public;
 revoke all on function public.namul_investment_cancel_order(uuid) from public;
-revoke all on function public.namul_investment_exchange_currency(text,numeric,uuid) from public;
+revoke all on function public.namul_investment_exchange_currency(text,numeric,uuid,uuid) from public;
 revoke all on function public.namul_investment_join_competition(uuid) from public;
 revoke all on function public.namul_investment_competition_leaderboard(uuid) from public;
 revoke all on function public.namul_investment_admin_adjust_cash(uuid,numeric,text,uuid) from public;
@@ -1309,7 +1346,7 @@ grant execute on function public.namul_investment_tick_simulated_market() to aut
 grant execute on function public.namul_investment_process_pending_orders(text) to authenticated;
 grant execute on function public.namul_investment_place_order(text,text,text,numeric,numeric,uuid,uuid) to authenticated;
 grant execute on function public.namul_investment_cancel_order(uuid) to authenticated;
-grant execute on function public.namul_investment_exchange_currency(text,numeric,uuid) to authenticated;
+grant execute on function public.namul_investment_exchange_currency(text,numeric,uuid,uuid) to authenticated;
 grant execute on function public.namul_investment_join_competition(uuid) to authenticated;
 grant execute on function public.namul_investment_competition_leaderboard(uuid) to authenticated;
 grant execute on function public.namul_investment_admin_adjust_cash(uuid,numeric,text,uuid) to authenticated;
