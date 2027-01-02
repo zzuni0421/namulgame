@@ -337,18 +337,25 @@ as $function$
 declare v_count integer;
 begin
   if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+  with changes as materialized (
+    select q.asset_key, q.price as old_price,
+      greatest(1,round(q.price * (1 + ((random()-0.5)*0.03)),2)) as new_price
+    from public.namul_investment_quotes q
+    join public.namul_investment_assets a on a.asset_key=q.asset_key
+    where a.is_simulated=true and a.is_active=true
+  )
   update public.namul_investment_quotes q
-    set previous_close=q.price,
-        price=greatest(1,round(q.price * (1 + ((random()-0.5)*0.03)),2)),
-        price_krw=greatest(1,round(q.price_krw * (1 + ((random()-0.5)*0.03)),2)),
-        change_percent=round((((greatest(1,q.price * (1 + ((random()-0.5)*0.03))))/q.price)-1)*100,4),
+    set previous_close=changes.old_price,
+        price=changes.new_price,
+        price_krw=changes.new_price,
+        change_percent=round(((changes.new_price/changes.old_price)-1)*100,4),
         source='NAMUL SIMULATED MARKET',
         quote_kind='simulated',
         status='live',
         source_timestamp=now(),
         received_at=now()
-  from public.namul_investment_assets a
-  where a.asset_key=q.asset_key and a.is_simulated=true and a.is_active=true;
+  from changes
+  where q.asset_key=changes.asset_key;
   get diagnostics v_count = row_count;
   return v_count;
 end;
@@ -362,7 +369,7 @@ set search_path = public, pg_temp
 as $function$
 declare
   o record;
-  q record;
+  v_quote record;
   p record;
   v_gross numeric(28,8);
   v_fee numeric(28,8);
@@ -382,13 +389,14 @@ begin
     for update skip locked
   loop
     select a.currency,q.price,q.price_krw,q.status,q.quote_kind,q.received_at
-      into q
+      into v_quote
       from public.namul_investment_assets a
       join public.namul_investment_quotes q on q.asset_key=a.asset_key
-      where a.asset_key=o.asset_key and a.is_active=true;
-    if not found or q.status <> 'live' then continue; end if;
-    if (q.quote_kind='real' and q.received_at < now()-interval '5 days')
-       or (q.quote_kind='simulated' and q.received_at < now()-interval '15 minutes') then
+      where a.asset_key=o.asset_key and a.is_active=true
+      for update of q;
+    if not found or v_quote.status <> 'live' then continue; end if;
+    if (v_quote.quote_kind='real' and v_quote.received_at < now()-interval '5 days')
+       or (v_quote.quote_kind='simulated' and v_quote.received_at < now()-interval '15 minutes') then
       continue;
     end if;
 
@@ -398,7 +406,7 @@ begin
     end if;
 
     v_currency := o.currency;
-    v_gross := q.price * o.quantity;
+    v_gross := v_quote.price * o.quantity;
     v_fee := round(v_gross * 0.001,8);
 
     perform 1 from public.namul_investment_accounts
@@ -444,7 +452,7 @@ begin
         continue;
       end if;
 
-      v_realized := round((q.price_krw-p.average_cost_krw)*o.quantity,2);
+      v_realized := round((v_quote.price_krw-p.average_cost_krw)*o.quantity,2);
       v_remaining := p.quantity-o.quantity;
 
       if v_currency='KRW' then
@@ -479,7 +487,7 @@ begin
     end if;
 
     update public.namul_investment_orders
-      set status='filled',filled_quantity=o.quantity,fill_price=q.price,fee=v_fee,updated_at=now()
+      set status='filled',filled_quantity=o.quantity,fill_price=v_quote.price,fee=v_fee,updated_at=now()
       where id=o.id;
     v_filled := v_filled+1;
   end loop;
@@ -536,7 +544,7 @@ begin
   if not found then raise exception 'ASSET_UNAVAILABLE'; end if;
 
   select * into v_quote from public.namul_investment_quotes
-    where asset_key=p_asset_key;
+    where asset_key=p_asset_key for update;
   if not found or v_quote.status <> 'live' then raise exception 'QUOTE_UNAVAILABLE'; end if;
   if (v_quote.quote_kind='real' and v_quote.received_at < now()-interval '5 days')
      or (v_quote.quote_kind='simulated' and v_quote.received_at < now()-interval '15 minutes') then
