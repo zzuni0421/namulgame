@@ -96,60 +96,87 @@ async function loadFx(env) {
 }
 
 async function loadKrxQuotes(env, assets) {
-  if (!env.DATA_GO_KR_SERVICE_KEY) {
-    return { updated: 0, unavailable: assets.length, reason: "공공데이터포털 서비스 키 미설정" };
-  }
-  const endpoint = env.DATA_GO_KR_ENDPOINT ||
-    "https://apis.data.go.kr/1160100/GetStockSecuritiesInfoService_V3/getStockPriceInfo";
+  const endpoint = "https://aikstockdata.com/data/public/s/";
   let updated = 0;
+  const errors = [];
+
   for (const asset of assets) {
+    const code = String(asset.provider_symbol || asset.symbol || "").trim();
+    if (!/^\\d{6}$/.test(code)) {
+      errors.push({ symbol: asset.symbol, reason: "INVALID_KOREAN_STOCK_CODE" });
+      continue;
+    }
+
     try {
-      const url = new URL(endpoint);
-      url.searchParams.set("serviceKey", env.DATA_GO_KR_SERVICE_KEY);
-      url.searchParams.set("resultType", "json");
-      url.searchParams.set("numOfRows", "20");
-      url.searchParams.set("pageNo", "1");
-      url.searchParams.set("likeSrtnCd", asset.provider_symbol || asset.symbol);
-      const today = new Date();
-      const end = today.toISOString().slice(0, 10).replace(/-/g, "");
-      const beginDate = new Date(today.getTime() - 10 * 86400000).toISOString().slice(0, 10).replace(/-/g, "");
-      url.searchParams.set("beginBasDt", beginDate);
-      url.searchParams.set("endBasDt", end);
-      const response = await fetch(url.toString(), { headers: { accept: "application/json" } });
-      if (!response.ok) continue;
+      const response = await fetch(endpoint + encodeURIComponent(code) + ".json", {
+        headers: {
+          accept: "application/json",
+          "user-agent": "NAMUL-GAME-Investment-Lab/1.0"
+        },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!response.ok) {
+        errors.push({ symbol: code, reason: "HTTP_" + response.status });
+        continue;
+      }
+
       const payload = await response.json();
-      const body = payload?.response?.body;
-      const header = payload?.response?.header;
-      if (header?.resultCode && !["00", "0000"].includes(String(header.resultCode))) continue;
-      const rawItems = body?.items?.item ?? body?.items ?? [];
-      const rows = Array.isArray(rawItems) ? rawItems : (rawItems ? [rawItems] : []);
-      const item = rows
-        .filter(row => String(row.srtnCd || row.srtn_cd || "") === String(asset.provider_symbol || asset.symbol))
-        .sort((a, b) => String(b.basDt || "").localeCompare(String(a.basDt || "")))[0];
-      const close = toNumber(item?.clpr);
-      const sourceTimestamp = dateFromKrx(item?.basDt);
-      if (!item || !close || !sourceTimestamp) continue;
-      const changePercent = Number(String(item.fltRt ?? "0").replace(/,/g, ""));
-      const previousClose = toNumber(item.clpr - Number(item.vs || 0)) || close;
+      const quote = payload?.quote || {};
+      const close = toNumber(quote.close ?? quote.clpr);
+      const asOf = payload?.as_of || payload?.as_of_iso || quote.as_of || quote.basDt;
+      const sourceTimestamp = dateFromKrx(asOf);
+      if (!close || !sourceTimestamp) {
+        errors.push({ symbol: code, reason: "INVALID_OR_MISSING_CLOSE_DATE" });
+        continue;
+      }
+
+      const rawChange = quote.change ?? quote.vs;
+      const change = rawChange == null ? null : Number(String(rawChange).replace(/,/g, ""));
+      const rawPercent = quote.change_pct ?? quote.change_percent ?? quote.fltRt;
+      const changePercent = rawPercent == null ? null : Number(String(rawPercent).replace(/,/g, ""));
+      const previousClose = Number.isFinite(change) ? close - change : null;
+      const citation = payload?.citation ||
+        "자료: 한국주식데이터(aikstockdata.com) — 원천: 금융위원회 공공데이터포털";
+
       await saveQuote(env, {
         asset_key: asset.asset_key,
         price: close,
         price_krw: close,
-        previous_close: previousClose,
-        change_percent: Number.isFinite(changePercent) ? changePercent : 0,
-        source: "금융위원회 주식시세정보 · 공공데이터포털 (일별 종가)",
+        previous_close: previousClose && previousClose > 0 ? previousClose : null,
+        change_percent: Number.isFinite(changePercent) ? changePercent : null,
+        source: "한국주식데이터 · 금융위원회 공공데이터포털 (T+1 확정 종가)",
         quote_kind: "real",
         status: "live",
         source_timestamp: sourceTimestamp,
         received_at: new Date().toISOString(),
-        metadata: { basDt: String(item.basDt), market: asset.market, dataType: "end-of-day" }
+        metadata: {
+          basDt: String(asOf).replace(/\\D/g, ""),
+          market: asset.market,
+          dataType: "delayed-end-of-day",
+          provider: "aikstockdata.com",
+          snapshotId: payload?.snapshot_id || null,
+          citation,
+          license: payload?.license?.id || "aiksd-public-1.2"
+        }
       });
       updated++;
     } catch (error) {
-      console.warn("[Investment Lab] KRX quote unavailable", asset.symbol, error);
+      errors.push({
+        symbol: code,
+        reason: String(error?.name || "FETCH_ERROR") + ": " +
+          String(error?.message || error).slice(0, 140)
+      });
+      console.warn("[Investment Lab] Korean stock quote unavailable", code, error);
     }
   }
-  return { updated, unavailable: assets.length - updated };
+
+  return {
+    updated,
+    unavailable: assets.length - updated,
+    source: "한국주식데이터(aikstockdata.com) / 금융위원회 공공데이터포털",
+    data_type: "T+1 확정 종가 · 실시간 아님",
+    ...(errors.length ? { errors } : {})
+  };
 }
 
 async function loadCryptoQuotes(env, assets, fx) {
