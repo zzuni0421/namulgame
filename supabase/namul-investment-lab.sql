@@ -49,6 +49,19 @@ create table if not exists public.namul_investment_quotes (
   metadata jsonb not null default '{}'::jsonb
 );
 
+create table if not exists public.namul_investment_price_history (
+  id bigint generated always as identity primary key,
+  asset_key text not null references public.namul_investment_assets(asset_key) on delete cascade,
+  price numeric(28,10) not null check (price > 0),
+  price_krw numeric(28,6) not null check (price_krw > 0),
+  quote_kind text not null check (quote_kind in ('real','simulated')),
+  source text not null,
+  source_timestamp timestamptz not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists namul_investment_price_history_asset_time
+  on public.namul_investment_price_history(asset_key, source_timestamp desc);
+
 create table if not exists public.namul_investment_fx_rates (
   currency_pair text primary key check (currency_pair = 'USD_KRW'),
   rate numeric(20,8) not null check (rate > 0),
@@ -178,15 +191,36 @@ create table if not exists public.namul_investment_admin_audit (
 
 create table if not exists public.namul_investment_market_state (
   singleton boolean primary key default true check (singleton),
-  last_simulation_tick_at timestamptz
+  last_simulation_tick_at timestamptz,
+  last_provider_refresh_at timestamptz
 );
-insert into public.namul_investment_market_state(singleton,last_simulation_tick_at)
-values(true,null) on conflict(singleton) do nothing;
+insert into public.namul_investment_market_state(singleton,last_simulation_tick_at,last_provider_refresh_at)
+values(true,null,null) on conflict(singleton) do nothing;
+
+create or replace function public.namul_investment_claim_market_refresh(p_min_interval_seconds integer default 60)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare v_claimed integer;
+begin
+  if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+  update public.namul_investment_market_state
+    set last_provider_refresh_at=now()
+    where singleton=true
+      and (last_provider_refresh_at is null
+        or last_provider_refresh_at < now() - make_interval(secs => greatest(15,least(coalesce(p_min_interval_seconds,60),600))));
+  get diagnostics v_claimed = row_count;
+  return v_claimed = 1;
+end;
+$function$;
 
 -- RLS: market reference data is readable; user financial records are private.
 alter table public.namul_investment_competitions enable row level security;
 alter table public.namul_investment_assets enable row level security;
 alter table public.namul_investment_quotes enable row level security;
+alter table public.namul_investment_price_history enable row level security;
 alter table public.namul_investment_fx_rates enable row level security;
 alter table public.namul_investment_accounts enable row level security;
 alter table public.namul_investment_positions enable row level security;
@@ -203,6 +237,10 @@ create policy namul_investment_market_read on public.namul_investment_assets
 
 drop policy if exists namul_investment_quotes_read on public.namul_investment_quotes;
 create policy namul_investment_quotes_read on public.namul_investment_quotes
+  for select to anon, authenticated using (true);
+
+drop policy if exists namul_investment_price_history_read on public.namul_investment_price_history;
+create policy namul_investment_price_history_read on public.namul_investment_price_history
   for select to anon, authenticated using (true);
 
 drop policy if exists namul_investment_fx_read on public.namul_investment_fx_rates;
@@ -253,6 +291,7 @@ grant select on public.namul_investment_orders to authenticated;
 grant select on public.namul_investment_ledger to authenticated;
 grant select on public.namul_investment_assets to anon, authenticated;
 grant select on public.namul_investment_quotes to anon, authenticated;
+grant select on public.namul_investment_price_history to authenticated;
 grant select on public.namul_investment_fx_rates to anon, authenticated;
 grant select on public.namul_investment_competitions to anon, authenticated;
 grant select on public.namul_investment_dividend_events to authenticated;
@@ -1042,6 +1081,9 @@ begin
   return jsonb_build_object('ok',true,'event_id',v_event,'total_paid',v_total,'currency',p_currency);
 end;
 $function$;
+
+revoke all on function public.namul_investment_claim_market_refresh(integer) from public;
+grant execute on function public.namul_investment_claim_market_refresh(integer) to authenticated;
 
 revoke all on function public.namul_investment_get_or_create_account(uuid) from public;
 revoke all on function public.namul_investment_tick_simulated_market() from public;
