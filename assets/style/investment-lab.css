@@ -300,3 +300,26 @@ a { color: inherit; text-decoration: none; }
   .lab-footer > div:last-child { text-align: left; }
   .data-table { min-width: 620px; }
 }
+
+
+.fx-converter { margin-top: 15px; padding-top: 12px; border-top: 1px solid var(--line); }
+.fx-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fx-title strong { font-size: 11px; }
+.fx-title span { color: var(--muted-2); font-size: 9px; text-align: right; }
+.fx-estimate { margin-top: 8px; padding: 8px 9px; border-radius: 7px; background: var(--surface-soft); color: var(--muted); font-size: 10px; }
+.fx-convert-button { width: 100%; margin-top: 8px; min-height: 36px; }
+.admin-stats-grid { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 9px; margin-bottom: 15px; }
+.admin-stat-card { min-width: 0; padding: 13px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
+.admin-stat-card span { display: block; color: var(--muted); font-size: 9px; }
+.admin-stat-card strong { display: block; overflow: hidden; margin-top: 6px; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hall-panel { margin-top: 16px; }
+@media (max-width: 1100px) {
+  .admin-stats-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media (max-width: 560px) {
+  .admin-stats-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
+  .admin-stat-card { padding: 10px; }
+  .admin-stat-card strong { font-size: 14px; }
+  .fx-title { align-items: flex-start; flex-direction: column; }
+  .fx-title span { text-align: left; }
+}
