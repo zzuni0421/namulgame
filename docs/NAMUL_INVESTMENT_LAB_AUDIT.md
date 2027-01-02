@@ -181,3 +181,17 @@ US exchange equities and global ETFs are deliberately **not** assigned fake pric
 - These checks are not a browser integration test or a PostgreSQL execution test. The SQL migration has **not** been applied to a Supabase database and no live account or order has been modified.
 - No full Cloudflare Pages build/deploy test has been run.
 - No live Supabase database catalog was accessible during the GitHub audit. Do not assume no manual legacy investment objects exist merely because none are tracked in Git.
+
+## 13. Hardening pass (2027-01-02)
+
+The implementation branch received a follow-up hardening pass after reviewing the complete SQL and client RPC calls:
+
+- Administrator cash adjustments now support a caller-supplied idempotency UUID. The same key cannot credit/debit the same target user twice. The previous four-argument RPC signature remains as a compatibility wrapper; the updated UI calls the five-argument idempotent signature.
+- Dividend events now have a unique idempotency key. Repeating the same keyed request returns the original event and does not distribute a second dividend. The old three-argument RPC remains as a compatibility wrapper; the updated UI calls the four-argument signature.
+- A competition-end trigger releases every participant's pending buy cash reservation and sell-share reservation before the Hall of Fame snapshot is captured. This also covers competitions auto-ended by account/order RPC activity.
+- Malformed KRX date values are rejected instead of being replaced with the current time, preventing an invalid source date from being presented as a fresh quote.
+- Added supabase/namul-investment-postflight.sql, a read-only report for checking required objects, RLS, direct-write privileges, idempotency indexes, admin RPC access, and the competition settlement trigger after migration.
+
+### Remaining verification boundary
+
+The hardening changes are committed to feature/namul-investment-lab. They have **not** been executed against the production Supabase database. PostgreSQL execution, Supabase RPC/PostgREST overload resolution, live quote ingestion, browser behavior, and Cloudflare deployment remain unverified until a preview database/environment is available. Do not apply to production solely on the basis of static source review. Run the preflight first, apply the migration to a disposable/preview Supabase project, then run the postflight and end-to-end checks.
