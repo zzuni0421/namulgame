@@ -377,7 +377,6 @@ declare
   v_remaining numeric(24,8);
   v_filled integer := 0;
   v_currency text;
-  v_reserve_column text;
 begin
   if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
 
@@ -388,7 +387,7 @@ begin
     order by created_at
     for update skip locked
   loop
-    select a.currency,q.price,q.price_krw,q.status,q.quote_kind,q.received_at
+    select a.currency,v_quote.price,v_quote.price_krw,q.status,q.quote_kind,q.received_at
       into v_quote
       from public.namul_investment_assets a
       join public.namul_investment_quotes q on q.asset_key=a.asset_key
@@ -401,8 +400,8 @@ begin
     end if;
 
     if o.order_type='limit' then
-      if o.side='buy' and q.price > o.limit_price then continue; end if;
-      if o.side='sell' and q.price < o.limit_price then continue; end if;
+      if o.side='buy' and v_quote.price > o.limit_price then continue; end if;
+      if o.side='sell' and v_quote.price < o.limit_price then continue; end if;
     end if;
 
     v_currency := o.currency;
@@ -426,7 +425,7 @@ begin
       end if;
 
       insert into public.namul_investment_positions(account_id,asset_key,quantity,average_price,average_cost_krw)
-      values(o.account_id,o.asset_key,o.quantity,q.price,q.price_krw)
+      values(o.account_id,o.asset_key,o.quantity,v_quote.price,v_quote.price_krw)
       on conflict(account_id,asset_key) do update
       set average_price=(
             (public.namul_investment_positions.average_price * public.namul_investment_positions.quantity)
@@ -442,12 +441,17 @@ begin
       insert into public.namul_investment_ledger(
         user_id,account_id,order_id,asset_key,event_type,currency,quantity,price,gross_amount,fee,cash_delta,realized_pnl_krw
       ) values (
-        o.user_id,o.account_id,o.id,o.asset_key,'buy',v_currency,o.quantity,q.price,v_gross,v_fee,-(v_gross+v_fee),0
+        o.user_id,o.account_id,o.id,o.asset_key,'buy',v_currency,o.quantity,v_quote.price,v_gross,v_fee,-(v_gross+v_fee),0
       );
     else
       select * into p from public.namul_investment_positions
         where account_id=o.account_id and asset_key=o.asset_key for update;
       if not found or p.quantity < o.quantity or p.reserved_quantity < o.reserved_quantity then
+        if found and o.reserved_quantity > 0 then
+          update public.namul_investment_positions
+            set reserved_quantity=greatest(0,reserved_quantity-o.reserved_quantity),updated_at=now()
+            where account_id=o.account_id and asset_key=o.asset_key;
+        end if;
         update public.namul_investment_orders set status='rejected',updated_at=now() where id=o.id;
         continue;
       end if;
@@ -482,7 +486,7 @@ begin
       insert into public.namul_investment_ledger(
         user_id,account_id,order_id,asset_key,event_type,currency,quantity,price,gross_amount,fee,cash_delta,realized_pnl_krw
       ) values (
-        o.user_id,o.account_id,o.id,o.asset_key,'sell',v_currency,-o.quantity,q.price,v_gross,v_fee,(v_gross-v_fee),v_realized
+        o.user_id,o.account_id,o.id,o.asset_key,'sell',v_currency,-o.quantity,v_quote.price,v_gross,v_fee,(v_gross-v_fee),v_realized
       );
     end if;
 
