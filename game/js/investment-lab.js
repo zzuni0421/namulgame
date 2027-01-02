@@ -10,7 +10,7 @@
   function errorText(e){const m=e?.message||String(e||"");const dict={AUTH_REQUIRED:"로그인이 필요합니다.",INSUFFICIENT_CASH:"주문 가능한 현금이 부족합니다.",INSUFFICIENT_SHARES:"보유 수량이 부족합니다.",QUOTE_UNAVAILABLE:"시세가 없어 주문할 수 없습니다.",QUOTE_STALE:"시세가 오래되어 주문할 수 없습니다.",WHOLE_SHARES_REQUIRED:"주식과 ETF는 정수 수량으로 주문해야 합니다.",ASSET_UNAVAILABLE:"거래할 수 없는 종목입니다.",COMPETITION_NOT_ACTIVE:"현재 참가할 수 있는 대회가 아닙니다.",FX_RATE_UNAVAILABLE:"환율 데이터가 없습니다."};for(const k in dict)if(m.includes(k))return dict[k];if(/namul_investment_|does not exist|schema cache/i.test(m))return "투자 DB가 아직 적용되지 않았습니다. Supabase에 투자연구소 SQL을 적용해 주세요.";return m.slice(0,180)}
   function asset(k=s.selected){return s.assets.find(a=>a.asset_key===k)||null}
   function quote(k=s.selected){return s.quotes.get(k)||null}
-  function freshness(a,q){if(!q||q.status!=="live")return "unavailable";const t=Date.parse(q.received_at||q.source_timestamp);if(!t)return "unavailable";const max=(q.quote_kind==="simulated"||a?.asset_type==="crypto")?900000:432000000;return Date.now()-t>max?"stale":"live"}
+  function freshness(a,q){if(!q||q.status!=="live")return "unavailable";const t=Date.parse(q.source_timestamp||q.received_at);if(!t)return "unavailable";const max=(q.quote_kind==="simulated"||a?.asset_type==="crypto")?900000:432000000;return Date.now()-t>max?"stale":"live"}
   function good(a,q){return !!a&&!!q&&freshness(a,q)==="live"}
   function msg(t,type=""){const e=$("orderMessage");e.textContent=t;e.className="inline-message "+type}
   function theme(t){document.body.classList.toggle("theme-dark",t==="dark");try{localStorage.setItem("namul-investment-theme",t)}catch{};$("themeToggle").title=t==="dark"?"라이트 모드":"다크 모드";drawChart(s.history)}
