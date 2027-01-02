@@ -131,7 +131,7 @@ Sources checked:
 - Cloudflare Pages Functions secrets: https://developers.cloudflare.com/pages/functions/bindings/
 
 
-## 8. Implementation branch and files
+## 9. Implementation branch and files
 
 Implementation branch: `feature/namul-investment-lab`
 
@@ -147,7 +147,7 @@ The following files have been added or replaced on this branch:
 | `functions/api/investment/quotes.js` | Authenticated Cloudflare Pages Function for server-side market quote ingestion. |
 | `index.html` | Existing home card now advertises NAMUL INVESTMENT LAB and keeps the stock.html route. |
 
-## 9. Deployment configuration
+## 10. Deployment configuration
 
 Before market ingestion can operate, configure Cloudflare Pages environment variables/secrets:
 
@@ -161,7 +161,7 @@ No paid provider is required by this branch. The free public sources currently w
 
 US exchange equities and global ETFs are deliberately **not** assigned fake prices. Until a source with suitable public display and redistribution rights is configured, those real-market quote rows remain absent and trading on those instruments is blocked. The seeded independent NAMUL simulated market works separately.
 
-## 10. Required production preflight and migration sequence
+## 11. Required production preflight and migration sequence
 
 1. Open `supabase/namul-investment-preflight.sql` in the production Supabase SQL Editor and run it read-only.
 2. Review the returned table names, columns, RPCs, policies, and game-save key names. Any untracked legacy investment object must be understood before proceeding.
@@ -172,7 +172,7 @@ US exchange equities and global ETFs are deliberately **not** assigned fake pric
 7. Compare the before/after database catalog and test balances. Keep all pre-existing investment-looking tables and save rows intact until any migration is explicitly validated.
 8. Only then promote the preview to production.
 
-## 11. Validation status and known limitations
+## 12. Validation status and known limitations
 
 - GitHub branch updates completed; the `main` branch was not modified.
 - Static JavaScript parse check passed for `game/js/investment-lab.js`.
