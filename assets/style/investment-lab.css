@@ -323,3 +323,13 @@ a { color: inherit; text-decoration: none; }
   .fx-title { align-items: flex-start; flex-direction: column; }
   .fx-title span { text-align: left; }
 }
+
+
+.lab-account-slot .account-pill { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.lab-account-slot .account-pill > button:nth-of-type(2),
+.lab-account-slot .account-pill > button:nth-of-type(3) { display: none; }
+.lab-account-slot .glass-button { padding: 7px 9px; font-size: 10px; }
+@media (max-width: 560px) {
+  .lab-account-slot .account-pill { gap: 4px; }
+  .lab-account-slot .glass-button { padding: 6px 7px; font-size: 9px; }
+}
