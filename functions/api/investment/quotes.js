@@ -261,6 +261,9 @@ export async function onRequest(context) {
       claimRefresh("crypto", 60),
       claimRefresh("fx", 21600)
     ]);
+    const refreshState = await dbRequest(env,
+      "namul_investment_market_state?select=last_krx_refresh_at,last_crypto_refresh_at,last_fx_refresh_at&singleton=eq.true&limit=1"
+    );
 
     const assets = await dbRequest(env, "namul_investment_assets?select=asset_key,symbol,market,currency,asset_type,provider_code,provider_symbol,is_simulated,is_active&is_active=eq.true");
     const krx = (assets || []).filter(a => a.provider_code === "DATA_GO_KR" && !a.is_simulated);
@@ -318,6 +321,10 @@ export async function onRequest(context) {
 
     return json({
       refreshed: true,
+      diagnostics: {
+        claims: { krx: krxClaim, crypto: cryptoClaim, fx: fxClaim },
+        database_refresh_state: refreshState?.[0] || null
+      },
       krx: krxResult,
       crypto: cryptoResult,
       fx: fx ? { status: "live", rate: fx } : { status: "unavailable", reason: fxError },
