@@ -33,9 +33,10 @@ function toNumber(value) {
 
 function dateFromKrx(value) {
   const raw = String(value || "").replace(/\D/g, "");
-  if (raw.length !== 8) return new Date().toISOString();
+  if (raw.length !== 8) return null;
   const y = raw.slice(0, 4), m = raw.slice(4, 6), d = raw.slice(6, 8);
-  return new Date(y + "-" + m + "-" + d + "T15:30:00+09:00").toISOString();
+  const parsed = new Date(y + "-" + m + "-" + d + "T15:30:00+09:00");
+  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
 }
 
 async function saveQuote(env, quote) {
@@ -123,7 +124,8 @@ async function loadKrxQuotes(env, assets) {
         .filter(row => String(row.srtnCd || row.srtn_cd || "") === String(asset.provider_symbol || asset.symbol))
         .sort((a, b) => String(b.basDt || "").localeCompare(String(a.basDt || "")))[0];
       const close = toNumber(item?.clpr);
-      if (!item || !close || !item.basDt) continue;
+      const sourceTimestamp = dateFromKrx(item?.basDt);
+      if (!item || !close || !sourceTimestamp) continue;
       const changePercent = Number(String(item.fltRt ?? "0").replace(/,/g, ""));
       const previousClose = toNumber(item.clpr - Number(item.vs || 0)) || close;
       await saveQuote(env, {
@@ -135,7 +137,7 @@ async function loadKrxQuotes(env, assets) {
         source: "금융위원회 주식시세정보 · 공공데이터포털 (일별 종가)",
         quote_kind: "real",
         status: "live",
-        source_timestamp: dateFromKrx(item.basDt),
+        source_timestamp: sourceTimestamp,
         received_at: new Date().toISOString(),
         metadata: { basDt: String(item.basDt), market: asset.market, dataType: "end-of-day" }
       });
