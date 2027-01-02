@@ -1899,3 +1899,18 @@ revoke all on function public.namul_investment_admin_adjust_cash(uuid,numeric,te
 revoke all on function public.namul_investment_admin_pay_dividend(text,numeric,text,uuid) from public;
 grant execute on function public.namul_investment_admin_adjust_cash(uuid,numeric,text,uuid,uuid) to authenticated;
 grant execute on function public.namul_investment_admin_pay_dividend(text,numeric,text,uuid) to authenticated;
+
+
+-- Reference/market catalog tables are read-only to browser roles as well.
+revoke all on public.namul_investment_assets from anon, authenticated;
+revoke all on public.namul_investment_quotes from anon, authenticated;
+revoke all on public.namul_investment_price_history from anon, authenticated;
+revoke all on public.namul_investment_fx_rates from anon, authenticated;
+revoke all on public.namul_investment_competitions from anon, authenticated;
+revoke all on public.namul_investment_dividend_events from anon, authenticated;
+grant select on public.namul_investment_assets to anon, authenticated;
+grant select on public.namul_investment_quotes to anon, authenticated;
+grant select on public.namul_investment_price_history to authenticated;
+grant select on public.namul_investment_fx_rates to anon, authenticated;
+grant select on public.namul_investment_competitions to anon, authenticated;
+grant select on public.namul_investment_dividend_events to authenticated;
