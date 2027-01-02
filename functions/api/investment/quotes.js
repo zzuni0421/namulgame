@@ -102,7 +102,7 @@ async function loadKrxQuotes(env, assets) {
 
   for (const asset of assets) {
     const code = String(asset.provider_symbol || asset.symbol || "").trim();
-    if (!/^\\d{6}$/.test(code)) {
+    if (!/^\d{6}$/.test(code)) {
       errors.push({ symbol: asset.symbol, reason: "INVALID_KOREAN_STOCK_CODE" });
       continue;
     }
@@ -150,7 +150,7 @@ async function loadKrxQuotes(env, assets) {
         source_timestamp: sourceTimestamp,
         received_at: new Date().toISOString(),
         metadata: {
-          basDt: String(asOf).replace(/\\D/g, ""),
+          basDt: String(asOf).replace(/\D/g, ""),
           market: asset.market,
           dataType: "delayed-end-of-day",
           provider: "aikstockdata.com",
