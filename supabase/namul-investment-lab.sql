@@ -1676,7 +1676,7 @@ begin
       and acc.competition_id=p_competition_id
       and ord.status='pending'
     order by ord.created_at
-    for update of ord
+    for update of ord skip locked
   loop
     if o.side='buy' then
       if o.currency='KRW' then
