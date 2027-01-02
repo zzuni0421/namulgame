@@ -587,6 +587,8 @@ as $function$
 declare
   o record;
   v_quote record;
+  v_account record;
+  v_comp record;
   p record;
   v_gross numeric(28,8);
   v_fee numeric(28,8);
@@ -597,6 +599,17 @@ declare
 begin
   if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
 
+  update public.namul_investment_competitions
+    set status='ended'
+    where status in ('active','scheduled') and ends_at<=now();
+  perform public.namul_investment_capture_hall_of_fame(c.id)
+    from public.namul_investment_competitions c
+    where c.status='ended'
+      and not exists (select 1 from public.namul_investment_hall_of_fame h where h.competition_id=c.id);
+  update public.namul_investment_competitions
+    set status='active'
+    where status='scheduled' and starts_at<=now() and ends_at>now();
+
   for o in
     select * from public.namul_investment_orders
     where user_id=auth.uid() and status='pending'
@@ -604,12 +617,46 @@ begin
     order by created_at
     for update skip locked
   loop
+    select account_type,competition_id into v_account
+      from public.namul_investment_accounts
+      where id=o.account_id and user_id=auth.uid()
+      for update;
+    if not found then
+      update public.namul_investment_orders set status='rejected',updated_at=now() where id=o.id;
+      continue;
+    end if;
+
+    if v_account.account_type='competition' then
+      select status,starts_at,ends_at into v_comp
+        from public.namul_investment_competitions
+        where id=v_account.competition_id
+        for share;
+      if not found or v_comp.status<>'active' or now()<v_comp.starts_at or now()>=v_comp.ends_at then
+        if o.side='buy' then
+          if o.currency='KRW' then
+            update public.namul_investment_accounts
+              set reserved_krw=greatest(0,reserved_krw-o.reserved_cash),updated_at=now()
+              where id=o.account_id;
+          else
+            update public.namul_investment_accounts
+              set reserved_usd=greatest(0,reserved_usd-o.reserved_cash),updated_at=now()
+              where id=o.account_id;
+          end if;
+        elsif o.reserved_quantity>0 then
+          update public.namul_investment_positions
+            set reserved_quantity=greatest(0,reserved_quantity-o.reserved_quantity),updated_at=now()
+            where account_id=o.account_id and asset_key=o.asset_key;
+        end if;
+        update public.namul_investment_orders set status='cancelled',updated_at=now() where id=o.id;
+        continue;
+      end if;
+    end if;
+
     select a.currency,a.asset_type,q.price,q.price_krw,q.status,q.quote_kind,q.source_timestamp
       into v_quote
       from public.namul_investment_assets a
       join public.namul_investment_quotes q on q.asset_key=a.asset_key
-      where a.asset_key=o.asset_key and a.is_active=true
-      ;
+      where a.asset_key=o.asset_key and a.is_active=true;
     if not found or v_quote.status <> 'live' then continue; end if;
     if (v_quote.quote_kind='real' and (
           (v_quote.asset_type='crypto' and v_quote.source_timestamp < now()-interval '15 minutes')
@@ -627,9 +674,6 @@ begin
     v_currency := o.currency;
     v_gross := v_quote.price * o.quantity;
     v_fee := round(v_gross * 0.001,8);
-
-    perform 1 from public.namul_investment_accounts
-      where id=o.account_id and user_id=auth.uid() for update;
 
     if o.side='buy' then
       if v_currency='KRW' then
