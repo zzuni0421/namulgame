@@ -197,38 +197,75 @@ export async function onRequest(context) {
   });
   if (!verify.ok) return json({ error: "AUTH_REQUIRED" }, 401);
 
-  const claim = await fetch(env.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/namul_investment_claim_market_refresh", {
-    method: "POST",
-    headers: {
-      apikey: env.SUPABASE_ANON_KEY,
-      authorization: "Bearer " + userToken,
-      "content-type": "application/json"
-    },
-    body: JSON.stringify({ p_min_interval_seconds: 60 })
-  });
-  if (!claim.ok) return json({ error: "MARKET_REFRESH_GATE_FAILED" }, 503);
-  const claimed = await claim.json();
-  if (!claimed) return json({ refreshed: false, message: "시세 데이터는 최근 갱신되어 잠시 후 다시 확인합니다." });
+  async function claimRefresh(provider, seconds) {
+    const response = await fetch(env.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/namul_investment_claim_market_refresh", {
+      method: "POST",
+      headers: {
+        apikey: env.SUPABASE_ANON_KEY,
+        authorization: "Bearer " + userToken,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({ p_provider: provider, p_min_interval_seconds: seconds })
+    });
+    if (!response.ok) throw new Error("Market refresh gate failed for " + provider + ": " + response.status);
+    return response.json();
+  }
 
   try {
+    const [krxClaim, cryptoClaim, fxClaim] = await Promise.all([
+      claimRefresh("krx", 21600),
+      claimRefresh("crypto", 60),
+      claimRefresh("fx", 21600)
+    ]);
+
     const assets = await dbRequest(env, "namul_investment_assets?select=asset_key,symbol,market,currency,asset_type,provider_code,provider_symbol,is_simulated,is_active&is_active=eq.true");
     const krx = (assets || []).filter(a => a.provider_code === "DATA_GO_KR" && !a.is_simulated);
     const crypto = (assets || []).filter(a => a.provider_code === "BINANCE" && !a.is_simulated);
-    let fx = null, fxError = null;
-    try { fx = await loadFx(env); } catch (error) { fxError = error.message; console.warn("[Investment Lab] FX unavailable", error); }
+
+    let fx = null;
+    let fxError = null;
+    if (fxClaim) {
+      try {
+        fx = await loadFx(env);
+      } catch (error) {
+        fxError = error.message;
+        console.warn("[Investment Lab] FX unavailable", error);
+      }
+    } else {
+      try {
+        const stored = await dbRequest(env, "namul_investment_fx_rates?select=rate,status,received_at&currency_pair=eq.USD_KRW&limit=1");
+        const row = stored?.[0];
+        const received = row ? Date.parse(row.received_at) : 0;
+        if (row?.status === "live" && Number.isFinite(received) && Date.now() - received < 5 * 86400000) {
+          fx = toNumber(row.rate);
+        }
+      } catch (error) {
+        fxError = error.message;
+      }
+    }
 
     const [krxResult, cryptoResult] = await Promise.all([
-      loadKrxQuotes(env, krx),
-      fx ? loadCryptoQuotes(env, crypto, fx) : Promise.resolve({ updated: 0, unavailable: crypto.length })
+      krxClaim
+        ? loadKrxQuotes(env, krx)
+        : Promise.resolve({ updated: 0, unavailable: 0, skipped: true, reason: "REFRESH_INTERVAL" }),
+      cryptoClaim && fx
+        ? loadCryptoQuotes(env, crypto, fx)
+        : Promise.resolve({
+            updated: 0,
+            unavailable: cryptoClaim ? crypto.length : 0,
+            skipped: !cryptoClaim,
+            reason: fx ? "REFRESH_INTERVAL" : "FX_UNAVAILABLE"
+          })
     ]);
 
     const unavailableUs = (assets || []).filter(a =>
       !a.is_simulated && ["NYSE", "NASDAQ", "GLOBAL_ETF"].includes(a.market) && a.provider_code === "US_PROVIDER"
     ).length;
 
-    const message = "한국 종가 " + krxResult.updated + "개 · 가상자산 " +
+    const message = "한국 종가 " + krxResult.updated + "개 갱신 · 가상자산 " +
       cryptoResult.updated + "개 갱신 · 미국 시세 " + unavailableUs +
       "개는 공개 표시 권한이 확인된 무료 공급원이 없어 미제공";
+
     return json({
       refreshed: true,
       krx: krxResult,
