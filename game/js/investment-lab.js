@@ -47,7 +47,7 @@
     const a=asset(),q=quote(),f=freshness(a,q);if(!a){$("detailName").textContent="종목을 선택하세요";return}
     $("detailMarket").textContent=a.market+" / "+a.exchange;$("detailName").textContent=a.name;$("detailSymbol").textContent=a.symbol+" · "+a.currency+" · "+a.asset_type.toUpperCase();
     $("detailPrice").textContent=f==="live"?fmt(q.price,a.currency,4):f==="stale"?"시세 갱신 지연":"시세 미제공";
-    const pct=Number(q?.change_percent)||0;$("detailChange").textContent=f==="live"&&q.change_percent!==null?(pct>=0?"+":"")+pct.toFixed(2)+"%":f==="stale"?"마지막 시세가 오래되었습니다.":"유효한 시세가 없습니다.";
+    const pct=Number(q?.change_percent)||0;$("detailChange").textContent=f==="live"&&q.change_percent!==null?(pct>=0?"+":"")+pct.toFixed(2)+"%":f==="stale"?"마지막 시세가 오래되었습니다.":q&&f==="live"?"등락률 정보가 제공되지 않습니다.":"유효한 시세가 없습니다.";
     $("detailChange").className="quote-change "+(f==="live"?(pct>=0?"price-up":"price-down"):"");
     const sim=a.is_simulated||q?.quote_kind==="simulated";$("detailType").textContent=sim?"시뮬레이션 시세":f==="live"?"실제 시장 데이터":"실제 시세 미제공";$("detailType").className="type-tag "+(sim?"simulated":f==="live"?"real":"");
     $("detailSource").textContent=q?.source||"공급원 미연결";$("chartUpdated").textContent=q?"수집 "+dt(q.received_at):"갱신 시각 —";
