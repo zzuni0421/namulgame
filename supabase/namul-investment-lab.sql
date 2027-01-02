@@ -176,6 +176,13 @@ create table if not exists public.namul_investment_admin_audit (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.namul_investment_market_state (
+  singleton boolean primary key default true check (singleton),
+  last_simulation_tick_at timestamptz
+);
+insert into public.namul_investment_market_state(singleton,last_simulation_tick_at)
+values(true,null) on conflict(singleton) do nothing;
+
 -- RLS: market reference data is readable; user financial records are private.
 alter table public.namul_investment_competitions enable row level security;
 alter table public.namul_investment_assets enable row level security;
@@ -334,9 +341,25 @@ language plpgsql
 security definer
 set search_path = public, pg_temp
 as $function$
-declare v_count integer;
+declare
+  v_count integer;
+  v_last_tick timestamptz;
 begin
   if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+
+  select last_simulation_tick_at into v_last_tick
+    from public.namul_investment_market_state
+    where singleton=true
+    for update;
+
+  if v_last_tick is not null and v_last_tick > now()-interval '15 seconds' then
+    return 0;
+  end if;
+
+  update public.namul_investment_market_state
+    set last_simulation_tick_at=now()
+    where singleton=true;
+
   with changes as materialized (
     select q.asset_key, q.price as old_price,
       greatest(1,round(q.price * (1 + ((random()-0.5)*0.03)),2)) as new_price
@@ -356,6 +379,7 @@ begin
         received_at=now()
   from changes
   where q.asset_key=changes.asset_key;
+
   get diagnostics v_count = row_count;
   return v_count;
 end;
