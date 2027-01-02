@@ -490,7 +490,8 @@ begin
     select starting_cash_krw into v_start
       from public.namul_investment_competitions
       where id=p_competition_id and status='active'
-        and now() between starts_at and ends_at;
+        and now() between starts_at and ends_at
+      for update;
     if not found then raise exception 'COMPETITION_NOT_ACTIVE'; end if;
 
     insert into public.namul_investment_accounts(user_id,account_type,competition_id,cash_krw,initial_capital_krw)
@@ -1426,6 +1427,7 @@ begin
 end;
 $function$;
 
+revoke all on function public.namul_investment_prevent_ledger_mutation() from public;
 revoke all on function public.namul_investment_claim_market_refresh(text,integer) from public;
 grant execute on function public.namul_investment_claim_market_refresh(text,integer) to authenticated;
 
