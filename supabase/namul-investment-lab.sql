@@ -412,8 +412,8 @@ begin
   with fx as (
     select rate from public.namul_investment_fx_rates
     where currency_pair='USD_KRW' and status='live'
-      and received_at >= now()-interval '5 days'
-    order by received_at desc limit 1
+      and source_timestamp >= now()-interval '5 days'
+    order by source_timestamp desc limit 1
   ),
   totals as (
     select a.user_id,coalesce(p.nickname,'닉네임 없음') as nickname,
@@ -943,8 +943,8 @@ set search_path = public, pg_temp
 as $function$
   with fx as (
     select rate from public.namul_investment_fx_rates
-    where currency_pair='USD_KRW' and status='live' and received_at>=now()-interval '5 days'
-    order by received_at desc limit 1
+    where currency_pair='USD_KRW' and status='live' and source_timestamp>=now()-interval '5 days'
+    order by source_timestamp desc limit 1
   ),
   totals as (
     select a.user_id,p.nickname,a.initial_capital_krw,
