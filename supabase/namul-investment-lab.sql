@@ -189,6 +189,21 @@ create table if not exists public.namul_investment_admin_audit (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.namul_investment_hall_of_fame (
+  competition_id uuid not null references public.namul_investment_competitions(id) on delete restrict,
+  final_rank integer not null,
+  user_id uuid not null references auth.users(id) on delete restrict,
+  nickname text not null,
+  total_value_krw numeric(24,2) not null,
+  initial_capital_krw numeric(24,2) not null,
+  return_percent numeric(14,4) not null,
+  finalized_at timestamptz not null default now(),
+  primary key (competition_id, user_id),
+  unique (competition_id, final_rank)
+);
+create index if not exists namul_investment_hall_recent
+  on public.namul_investment_hall_of_fame(finalized_at desc, final_rank);
+
 create table if not exists public.namul_investment_market_state (
   singleton boolean primary key default true check (singleton),
   last_simulation_tick_at timestamptz,
@@ -229,6 +244,7 @@ alter table public.namul_investment_ledger enable row level security;
 alter table public.namul_investment_watchlist enable row level security;
 alter table public.namul_investment_dividend_events enable row level security;
 alter table public.namul_investment_admin_audit enable row level security;
+alter table public.namul_investment_hall_of_fame enable row level security;
 alter table public.namul_investment_market_state enable row level security;
 
 drop policy if exists namul_investment_market_read on public.namul_investment_assets;
@@ -284,6 +300,7 @@ revoke all on public.namul_investment_positions from anon, authenticated;
 revoke all on public.namul_investment_orders from anon, authenticated;
 revoke all on public.namul_investment_ledger from anon, authenticated;
 revoke all on public.namul_investment_admin_audit from anon, authenticated;
+revoke all on public.namul_investment_hall_of_fame from anon, authenticated;
 revoke all on public.namul_investment_market_state from anon, authenticated;
 grant select on public.namul_investment_accounts to authenticated;
 grant select on public.namul_investment_positions to authenticated;
@@ -330,6 +347,61 @@ values
 ('sim-root',5700,5700,5700,0,'NAMUL SIMULATED MARKET','simulated','live',now(),now())
 on conflict (asset_key) do nothing;
 
+create or replace function public.namul_investment_capture_hall_of_fame(p_competition_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_inserted integer;
+begin
+  if not exists (
+    select 1 from public.namul_investment_competitions
+    where id=p_competition_id and status='ended'
+  ) then
+    raise exception 'COMPETITION_NOT_ENDED';
+  end if;
+
+  with fx as (
+    select rate from public.namul_investment_fx_rates
+    where currency_pair='USD_KRW' and status='live'
+      and received_at >= now()-interval '5 days'
+    order by received_at desc limit 1
+  ),
+  totals as (
+    select a.user_id,coalesce(p.nickname,'닉네임 없음') as nickname,
+      a.initial_capital_krw,
+      a.cash_krw+(a.cash_usd*coalesce((select rate from fx),0))
+        +coalesce(sum(case
+          when q.status='live' and q.received_at>=now()-interval '5 days'
+          then pos.quantity*q.price_krw else 0 end),0) as total_value
+    from public.namul_investment_accounts a
+    left join public.profiles p on p.user_id=a.user_id
+    left join public.namul_investment_positions pos on pos.account_id=a.id
+    left join public.namul_investment_quotes q on q.asset_key=pos.asset_key
+    where a.account_type='competition' and a.competition_id=p_competition_id
+    group by a.user_id,p.nickname,a.initial_capital_krw,a.cash_krw,a.cash_usd
+  ),
+  ranked as (
+    select row_number() over(order by total_value desc,user_id) as final_rank,
+      user_id,nickname,initial_capital_krw,total_value
+    from totals
+  )
+  insert into public.namul_investment_hall_of_fame(
+    competition_id,final_rank,user_id,nickname,total_value_krw,
+    initial_capital_krw,return_percent
+  )
+  select p_competition_id,final_rank,user_id,nickname,round(total_value,2),
+    initial_capital_krw,round(((total_value/initial_capital_krw)-1)*100,4)
+  from ranked
+  on conflict (competition_id,user_id) do nothing;
+
+  get diagnostics v_inserted = row_count;
+  return v_inserted;
+end;
+$function$;
+
 create or replace function public.namul_investment_get_or_create_account(p_competition_id uuid default null)
 returns jsonb
 language plpgsql
@@ -346,6 +418,12 @@ begin
   update public.namul_investment_competitions
     set status='ended'
     where status in ('active','scheduled') and ends_at<=now();
+  perform public.namul_investment_capture_hall_of_fame(c.id)
+    from public.namul_investment_competitions c
+    where c.status='ended'
+      and not exists (
+        select 1 from public.namul_investment_hall_of_fame h where h.competition_id=c.id
+      );
   update public.namul_investment_competitions
     set status='active'
     where status='scheduled' and starts_at<=now() and ends_at>now();
@@ -892,6 +970,31 @@ begin
 end;
 $function$;
 
+create or replace function public.namul_investment_hall_of_fame(p_limit integer default 50)
+returns table(
+  competition_id uuid,
+  competition_name text,
+  period_type text,
+  final_rank integer,
+  user_id uuid,
+  nickname text,
+  total_value_krw numeric,
+  return_percent numeric,
+  finalized_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $function$
+  select h.competition_id,c.name,c.period_type,h.final_rank,h.user_id,h.nickname,
+    h.total_value_krw,h.return_percent,h.finalized_at
+  from public.namul_investment_hall_of_fame h
+  join public.namul_investment_competitions c on c.id=h.competition_id
+  order by h.finalized_at desc,h.final_rank
+  limit greatest(1,least(coalesce(p_limit,50),200));
+$function$;
+
 create or replace function public.namul_investment_admin_list_accounts(p_query text default null)
 returns table(
   account_id uuid,
@@ -1037,6 +1140,7 @@ begin
     set status='ended'
     where id=p_competition_id and status in ('scheduled','active');
   if not found then raise exception 'COMPETITION_NOT_FOUND_OR_ENDED'; end if;
+  perform public.namul_investment_capture_hall_of_fame(p_competition_id);
   insert into public.namul_investment_admin_audit(actor_id,action,details)
     values(auth.uid(),'competition_end',jsonb_build_object('competition_id',p_competition_id));
 end;
@@ -1131,3 +1235,7 @@ grant execute on function public.namul_investment_admin_audit_log(integer) to au
 grant execute on function public.namul_investment_admin_set_asset_active(text,boolean) to authenticated;
 grant execute on function public.namul_investment_admin_set_simulated_price(text,numeric) to authenticated;
 grant execute on function public.namul_investment_admin_end_competition(uuid) to authenticated;
+
+revoke all on function public.namul_investment_capture_hall_of_fame(uuid) from public;
+revoke all on function public.namul_investment_hall_of_fame(integer) from public;
+grant execute on function public.namul_investment_hall_of_fame(integer) to authenticated;
