@@ -22,7 +22,7 @@
       s.db.from("namul_investment_fx_rates").select("rate,status,source,source_timestamp,received_at").eq("currency_pair","USD_KRW").maybeSingle()
     ]);
     if(rs[0].error)throw rs[0].error;if(rs[1].error)throw rs[1].error;
-    s.assets=rs[0].data||[];s.quotes=new Map((rs[1].data||[]).map(x=>[x.asset_key,x]));s.fx=!rs[2].error&&rs[2].data?.status==="live"?Number(rs[2].data.rate):null;
+    s.assets=rs[0].data||[];s.quotes=new Map((rs[1].data||[]).map(x=>[x.asset_key,x]));const fxSourceTime=Date.parse(rs[2].data?.source_timestamp||"");s.fx=!rs[2].error&&rs[2].data?.status==="live"&&Number.isFinite(fxSourceTime)&&Date.now()-fxSourceTime<5*86400000?Number(rs[2].data.rate):null;
     $("fxRateLabel").textContent=s.fx?"1 USD = "+fmt(s.fx,"KRW",2)+" · "+(rs[2].data.source||"환율 공급원")+" · "+dt(rs[2].data.source_timestamp):"환율 데이터 없음";
     $("fxConvertBtn").disabled=!s.session||!s.account||!s.fx;
     estimateFx();
