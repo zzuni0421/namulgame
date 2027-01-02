@@ -995,6 +995,99 @@ as $function$
   limit greatest(1,least(coalesce(p_limit,50),200));
 $function$;
 
+create or replace function public.namul_investment_admin_dashboard_stats()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare v_result jsonb;
+begin
+  if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+  select jsonb_build_object(
+    'accounts', (select count(*) from public.namul_investment_accounts),
+    'users', (select count(distinct user_id) from public.namul_investment_accounts),
+    'orders_24h', (select count(*) from public.namul_investment_orders where created_at>=now()-interval '24 hours'),
+    'filled_24h', (select count(*) from public.namul_investment_orders where status='filled' and updated_at>=now()-interval '24 hours'),
+    'pending_orders', (select count(*) from public.namul_investment_orders where status='pending'),
+    'cash_krw', (select coalesce(sum(cash_krw),0) from public.namul_investment_accounts),
+    'cash_usd', (select coalesce(sum(cash_usd),0) from public.namul_investment_accounts),
+    'real_quotes', (select count(*) from public.namul_investment_quotes where quote_kind='real' and status='live'),
+    'simulated_quotes', (select count(*) from public.namul_investment_quotes where quote_kind='simulated' and status='live'),
+    'competitions_active', (select count(*) from public.namul_investment_competitions where status='active')
+  ) into v_result;
+  return v_result;
+end;
+$function$;
+
+create or replace function public.namul_investment_admin_anomalies()
+returns table(
+  severity text,
+  user_id uuid,
+  nickname text,
+  rule_code text,
+  detail text,
+  detected_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+begin
+  if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+  return query
+  with rapid as (
+    select o.user_id,count(*)::integer as total
+    from public.namul_investment_orders o
+    where o.created_at>=now()-interval '60 seconds'
+    group by o.user_id
+    having count(*)>=10
+  ),
+  cancelled as (
+    select o.user_id,count(*)::integer as total
+    from public.namul_investment_orders o
+    where o.status='cancelled' and o.updated_at>=now()-interval '1 hour'
+    group by o.user_id
+    having count(*)>=12
+  ),
+  historical as (
+    select asset_key,avg(quantity) as average_quantity
+    from public.namul_investment_orders
+    where created_at>=now()-interval '30 days'
+      and created_at<now()-interval '1 day'
+      and status='filled'
+    group by asset_key
+  ),
+  oversized as (
+    select o.user_id,o.asset_key,o.quantity,h.average_quantity,o.created_at
+    from public.namul_investment_orders o
+    join historical h on h.asset_key=o.asset_key
+    where o.created_at>=now()-interval '24 hours'
+      and o.status in ('filled','pending')
+      and h.average_quantity>0
+      and o.quantity>=h.average_quantity*10
+  )
+  select 'high'::text,r.user_id,coalesce(p.nickname,'닉네임 없음'),
+    'RAPID_ORDER_BURST'::text,
+    '최근 60초 주문 '||r.total||'건',
+    now()
+  from rapid r left join public.profiles p on p.user_id=r.user_id
+  union all
+  select 'medium'::text,c.user_id,coalesce(p.nickname,'닉네임 없음'),
+    'EXCESSIVE_CANCELLATIONS'::text,
+    '최근 1시간 취소 '||c.total||'건',
+    now()
+  from cancelled c left join public.profiles p on p.user_id=c.user_id
+  union all
+  select 'medium'::text,o.user_id,coalesce(p.nickname,'닉네임 없음'),
+    'UNUSUALLY_LARGE_ORDER'::text,
+    o.asset_key||' 주문수량 '||o.quantity||' / 최근 평균 '||round(o.average_quantity,4),
+    o.created_at
+  from oversized o left join public.profiles p on p.user_id=o.user_id
+  order by detected_at desc;
+end;
+$function$;
+
 create or replace function public.namul_investment_admin_list_accounts(p_query text default null)
 returns table(
   account_id uuid,
@@ -1239,3 +1332,8 @@ grant execute on function public.namul_investment_admin_end_competition(uuid) to
 revoke all on function public.namul_investment_capture_hall_of_fame(uuid) from public;
 revoke all on function public.namul_investment_hall_of_fame(integer) from public;
 grant execute on function public.namul_investment_hall_of_fame(integer) to authenticated;
+
+revoke all on function public.namul_investment_admin_dashboard_stats() from public;
+revoke all on function public.namul_investment_admin_anomalies() from public;
+grant execute on function public.namul_investment_admin_dashboard_stats() to authenticated;
+grant execute on function public.namul_investment_admin_anomalies() to authenticated;
