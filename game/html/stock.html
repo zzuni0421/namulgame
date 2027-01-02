@@ -179,6 +179,18 @@
               </div>
               <button id="submitOrder" class="primary-button" type="button" disabled>로그인 후 주문 가능</button>
               <p class="order-note">모든 주문은 서버에서 잔액·보유 수량·시세 상태를 다시 확인합니다.</p>
+              <div class="fx-converter">
+                <div class="fx-title"><strong>통화 환전</strong><span id="fxRateLabel">환율 데이터 확인 중</span></div>
+                <label class="field-label" for="fxDirection">환전 방향</label>
+                <select id="fxDirection" class="input-control">
+                  <option value="KRW">KRW → USD</option>
+                  <option value="USD">USD → KRW</option>
+                </select>
+                <label class="field-label" for="fxAmount">환전 금액</label>
+                <input id="fxAmount" class="input-control" type="number" min="0.01" step="any" placeholder="환전할 금액">
+                <div id="fxEstimate" class="fx-estimate">환전 예상액 —</div>
+                <button id="fxConvertBtn" class="secondary-button fx-convert-button" type="button" disabled>환전하기</button>
+              </div>
               <div id="orderMessage" class="inline-message" role="status"></div>
             </section>
           </div>
@@ -228,6 +240,15 @@
             <div class="small-note">대회 계좌는 개인 계좌와 분리되며 대회 종료 후 신규 주문이 불가능합니다.</div>
           </section>
         </div>
+        <section class="panel hall-panel">
+          <div class="panel-heading"><div><span class="eyebrow">HALL OF FAME</span><h2>투자 대회 명예의 전당</h2></div><span class="subtle-text">종료 시점 순위 고정</span></div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead><tr><th>대회</th><th>유형</th><th>순위</th><th>닉네임</th><th class="numeric">최종 평가자산</th><th class="numeric">최종 수익률</th><th>확정 시각</th></tr></thead>
+              <tbody id="hallOfFameBody"><tr><td colspan="7" class="table-empty">명예의 전당을 불러오는 중입니다.</td></tr></tbody>
+            </table>
+          </div>
+        </section>
       </section>
 
       <section class="tab-panel" id="tab-history" role="tabpanel" hidden>
@@ -243,6 +264,7 @@
       </section>
 
       <section class="tab-panel" id="tab-admin" role="tabpanel" hidden>
+        <div class="admin-stats-grid" id="adminStatsGrid"></div>
         <div class="admin-grid">
           <section class="panel">
             <div class="panel-heading"><div><span class="eyebrow">ADMINISTRATION</span><h2>투자 계좌 관리</h2></div></div>
@@ -279,9 +301,19 @@
             <label class="field-label" for="adminDividendCurrency">통화</label><select id="adminDividendCurrency" class="input-control"><option value="KRW">KRW</option><option value="USD">USD</option></select>
             <button id="adminPayDividend" class="secondary-button" type="button">배당금 지급</button>
           </section>
+          <section class="panel">
+            <div class="panel-heading"><div><span class="eyebrow">ASSET CONTROL</span><h2>종목 거래 관리</h2></div></div>
+            <label class="field-label" for="adminAssetSelect">종목</label><select id="adminAssetSelect" class="input-control"></select>
+            <label class="field-label" for="adminAssetActive">거래 상태</label><select id="adminAssetActive" class="input-control"><option value="true">거래 가능</option><option value="false">거래 중지</option></select>
+            <button id="adminSetAssetActive" class="secondary-button" type="button">종목 상태 저장</button>
+          </section>
           <section class="panel admin-wide">
             <div class="panel-heading"><div><span class="eyebrow">ORDER MONITOR</span><h2>최근 주문</h2></div><button id="adminRefreshOrders" class="text-button" type="button">새로고침</button></div>
             <div class="table-scroll"><table class="data-table"><thead><tr><th>시각</th><th>회원</th><th>종목</th><th>구분</th><th>유형</th><th class="numeric">수량</th><th>상태</th></tr></thead><tbody id="adminOrdersBody"><tr><td colspan="7" class="table-empty">불러오는 중</td></tr></tbody></table></div>
+          </section>
+          <section class="panel admin-wide">
+            <div class="panel-heading"><div><span class="eyebrow">RISK REVIEW</span><h2>부정 거래 의심 패턴</h2></div><button id="adminRefreshAnomalies" class="text-button" type="button">새로고침</button></div>
+            <div id="adminAnomalies" class="audit-list"><div class="empty-inline">부정 거래 점검 결과를 불러오는 중입니다.</div></div>
           </section>
           <section class="panel admin-wide">
             <div class="panel-heading"><div><span class="eyebrow">AUDIT TRAIL</span><h2>관리자 기록</h2></div><button id="adminRefreshAudit" class="text-button" type="button">새로고침</button></div>
