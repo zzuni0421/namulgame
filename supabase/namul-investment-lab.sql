@@ -1,0 +1,864 @@
+-- NAMUL INVESTMENT LAB
+-- Additive migration only. Does not alter profiles, Namul Coins, game saves, or existing admin tables.
+-- Apply in Supabase SQL Editor after reviewing the production schema.
+-- All balances are virtual; no real-money deposits or withdrawals are supported.
+
+create extension if not exists pgcrypto;
+
+create table if not exists public.namul_investment_competitions (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  period_type text not null check (period_type in ('daily','weekly','monthly','seasonal')),
+  starts_at timestamptz not null,
+  ends_at timestamptz not null,
+  starting_cash_krw numeric(24,2) not null default 10000000 check (starting_cash_krw > 0),
+  status text not null default 'scheduled' check (status in ('scheduled','active','ended','cancelled')),
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  check (ends_at > starts_at)
+);
+
+create table if not exists public.namul_investment_assets (
+  asset_key text primary key,
+  symbol text not null unique,
+  name text not null,
+  market text not null check (market in ('KOSPI','KOSDAQ','NYSE','NASDAQ','GLOBAL_ETF','CRYPTO','NAMUL_SIM')),
+  exchange text not null,
+  currency text not null check (currency in ('KRW','USD')),
+  asset_type text not null check (asset_type in ('stock','etf','crypto','simulated')),
+  is_simulated boolean not null default false,
+  provider_code text,
+  provider_symbol text,
+  is_active boolean not null default true,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.namul_investment_quotes (
+  asset_key text primary key references public.namul_investment_assets(asset_key) on delete restrict,
+  price numeric(28,10) not null check (price > 0),
+  price_krw numeric(28,6) not null check (price_krw > 0),
+  previous_close numeric(28,10),
+  change_percent numeric(14,6),
+  source text not null,
+  quote_kind text not null check (quote_kind in ('real','simulated')),
+  status text not null default 'live' check (status in ('live','stale','unavailable')),
+  source_timestamp timestamptz not null,
+  received_at timestamptz not null default now(),
+  metadata jsonb not null default '{}'::jsonb
+);
+
+create table if not exists public.namul_investment_fx_rates (
+  currency_pair text primary key check (currency_pair = 'USD_KRW'),
+  rate numeric(20,8) not null check (rate > 0),
+  source text not null,
+  source_timestamp timestamptz not null,
+  received_at timestamptz not null default now(),
+  status text not null default 'live' check (status in ('live','stale','unavailable'))
+);
+
+create table if not exists public.namul_investment_accounts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  account_type text not null check (account_type in ('personal','competition')),
+  competition_id uuid references public.namul_investment_competitions(id) on delete restrict,
+  cash_krw numeric(24,2) not null default 0 check (cash_krw >= 0),
+  cash_usd numeric(24,8) not null default 0 check (cash_usd >= 0),
+  reserved_krw numeric(24,2) not null default 0 check (reserved_krw >= 0),
+  reserved_usd numeric(24,8) not null default 0 check (reserved_usd >= 0),
+  initial_capital_krw numeric(24,2) not null default 10000000 check (initial_capital_krw > 0),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (
+    (account_type = 'personal' and competition_id is null)
+    or (account_type = 'competition' and competition_id is not null)
+  )
+);
+
+create unique index if not exists namul_investment_personal_account_unique
+  on public.namul_investment_accounts(user_id)
+  where account_type = 'personal';
+
+create unique index if not exists namul_investment_competition_account_unique
+  on public.namul_investment_accounts(user_id, competition_id)
+  where account_type = 'competition';
+
+create table if not exists public.namul_investment_positions (
+  account_id uuid not null references public.namul_investment_accounts(id) on delete cascade,
+  asset_key text not null references public.namul_investment_assets(asset_key) on delete restrict,
+  quantity numeric(24,8) not null default 0 check (quantity >= 0),
+  reserved_quantity numeric(24,8) not null default 0 check (reserved_quantity >= 0),
+  average_price numeric(28,10) not null default 0,
+  average_cost_krw numeric(28,6) not null default 0,
+  realized_pnl_krw numeric(24,2) not null default 0,
+  updated_at timestamptz not null default now(),
+  primary key (account_id, asset_key),
+  check (reserved_quantity <= quantity)
+);
+
+create table if not exists public.namul_investment_orders (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  account_id uuid not null references public.namul_investment_accounts(id) on delete cascade,
+  asset_key text not null references public.namul_investment_assets(asset_key) on delete restrict,
+  side text not null check (side in ('buy','sell')),
+  order_type text not null check (order_type in ('market','limit')),
+  quantity numeric(24,8) not null check (quantity > 0),
+  limit_price numeric(28,10),
+  status text not null default 'pending' check (status in ('pending','filled','cancelled','rejected')),
+  filled_quantity numeric(24,8) not null default 0,
+  fill_price numeric(28,10),
+  fee numeric(24,8) not null default 0,
+  currency text not null check (currency in ('KRW','USD')),
+  reserved_cash numeric(28,8) not null default 0,
+  reserved_quantity numeric(24,8) not null default 0,
+  idempotency_key uuid not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, idempotency_key)
+);
+
+create index if not exists namul_investment_orders_user_recent
+  on public.namul_investment_orders(user_id, created_at desc);
+
+create index if not exists namul_investment_orders_pending
+  on public.namul_investment_orders(status, asset_key, created_at)
+  where status = 'pending';
+
+create table if not exists public.namul_investment_ledger (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users(id) on delete restrict,
+  account_id uuid not null references public.namul_investment_accounts(id) on delete restrict,
+  order_id uuid references public.namul_investment_orders(id) on delete restrict,
+  asset_key text references public.namul_investment_assets(asset_key) on delete restrict,
+  event_type text not null check (event_type in ('buy','sell','fee','fx','admin_adjustment','dividend')),
+  currency text not null check (currency in ('KRW','USD')),
+  quantity numeric(24,8) not null default 0,
+  price numeric(28,10) not null default 0,
+  gross_amount numeric(28,8) not null default 0,
+  fee numeric(28,8) not null default 0,
+  cash_delta numeric(28,8) not null default 0,
+  realized_pnl_krw numeric(24,2) not null default 0,
+  memo text,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists namul_investment_ledger_account_recent
+  on public.namul_investment_ledger(account_id, created_at desc, id desc);
+
+create table if not exists public.namul_investment_watchlist (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  asset_key text not null references public.namul_investment_assets(asset_key) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, asset_key)
+);
+
+create table if not exists public.namul_investment_dividend_events (
+  id uuid primary key default gen_random_uuid(),
+  asset_key text not null references public.namul_investment_assets(asset_key) on delete restrict,
+  amount_per_share numeric(28,10) not null check (amount_per_share > 0),
+  currency text not null check (currency in ('KRW','USD')),
+  record_at timestamptz not null default now(),
+  paid_at timestamptz not null default now(),
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.namul_investment_admin_audit (
+  id bigint generated always as identity primary key,
+  actor_id uuid references auth.users(id) on delete set null,
+  action text not null,
+  target_user_id uuid references auth.users(id) on delete set null,
+  account_id uuid references public.namul_investment_accounts(id) on delete set null,
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+-- RLS: market reference data is readable; user financial records are private.
+alter table public.namul_investment_competitions enable row level security;
+alter table public.namul_investment_assets enable row level security;
+alter table public.namul_investment_quotes enable row level security;
+alter table public.namul_investment_fx_rates enable row level security;
+alter table public.namul_investment_accounts enable row level security;
+alter table public.namul_investment_positions enable row level security;
+alter table public.namul_investment_orders enable row level security;
+alter table public.namul_investment_ledger enable row level security;
+alter table public.namul_investment_watchlist enable row level security;
+alter table public.namul_investment_dividend_events enable row level security;
+alter table public.namul_investment_admin_audit enable row level security;
+
+drop policy if exists namul_investment_market_read on public.namul_investment_assets;
+create policy namul_investment_market_read on public.namul_investment_assets
+  for select to anon, authenticated using (is_active = true);
+
+drop policy if exists namul_investment_quotes_read on public.namul_investment_quotes;
+create policy namul_investment_quotes_read on public.namul_investment_quotes
+  for select to anon, authenticated using (true);
+
+drop policy if exists namul_investment_fx_read on public.namul_investment_fx_rates;
+create policy namul_investment_fx_read on public.namul_investment_fx_rates
+  for select to anon, authenticated using (true);
+
+drop policy if exists namul_investment_competitions_read on public.namul_investment_competitions;
+create policy namul_investment_competitions_read on public.namul_investment_competitions
+  for select to anon, authenticated using (status in ('scheduled','active','ended'));
+
+drop policy if exists namul_investment_accounts_read_own on public.namul_investment_accounts;
+create policy namul_investment_accounts_read_own on public.namul_investment_accounts
+  for select to authenticated using (user_id = auth.uid());
+
+drop policy if exists namul_investment_positions_read_own on public.namul_investment_positions;
+create policy namul_investment_positions_read_own on public.namul_investment_positions
+  for select to authenticated using (
+    exists (select 1 from public.namul_investment_accounts a
+      where a.id = account_id and a.user_id = auth.uid())
+  );
+
+drop policy if exists namul_investment_orders_read_own on public.namul_investment_orders;
+create policy namul_investment_orders_read_own on public.namul_investment_orders
+  for select to authenticated using (user_id = auth.uid());
+
+drop policy if exists namul_investment_ledger_read_own on public.namul_investment_ledger;
+create policy namul_investment_ledger_read_own on public.namul_investment_ledger
+  for select to authenticated using (user_id = auth.uid());
+
+drop policy if exists namul_investment_watchlist_own on public.namul_investment_watchlist;
+create policy namul_investment_watchlist_own on public.namul_investment_watchlist
+  for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+drop policy if exists namul_investment_dividends_read on public.namul_investment_dividend_events;
+create policy namul_investment_dividends_read on public.namul_investment_dividend_events
+  for select to authenticated using (true);
+
+-- Do not grant authenticated users direct writes to balances, positions, orders, or ledger.
+revoke all on public.namul_investment_accounts from anon, authenticated;
+revoke all on public.namul_investment_positions from anon, authenticated;
+revoke all on public.namul_investment_orders from anon, authenticated;
+revoke all on public.namul_investment_ledger from anon, authenticated;
+revoke all on public.namul_investment_admin_audit from anon, authenticated;
+grant select on public.namul_investment_accounts to authenticated;
+grant select on public.namul_investment_positions to authenticated;
+grant select on public.namul_investment_orders to authenticated;
+grant select on public.namul_investment_ledger to authenticated;
+grant select on public.namul_investment_assets to anon, authenticated;
+grant select on public.namul_investment_quotes to anon, authenticated;
+grant select on public.namul_investment_fx_rates to anon, authenticated;
+grant select on public.namul_investment_competitions to anon, authenticated;
+grant select on public.namul_investment_dividend_events to authenticated;
+grant select, insert, delete on public.namul_investment_watchlist to authenticated;
+
+-- Initial catalog. Real-market quote rows are intentionally NOT fabricated here.
+insert into public.namul_investment_assets
+(asset_key,symbol,name,market,exchange,currency,asset_type,is_simulated,provider_code,provider_symbol)
+values
+('kr-samsung','005930','삼성전자','KOSPI','KRX','KRW','stock',false,'DATA_GO_KR','005930'),
+('kr-sk hynix','000660','SK하이닉스','KOSPI','KRX','KRW','stock',false,'DATA_GO_KR','000660'),
+('kr-naver','035420','NAVER','KOSPI','KRX','KRW','stock',false,'DATA_GO_KR','035420'),
+('kr-kakao','035720','카카오','KOSPI','KRX','KRW','stock',false,'DATA_GO_KR','035720'),
+('kr-ecopro','086520','에코프로','KOSDAQ','KRX','KRW','stock',false,'DATA_GO_KR','086520'),
+('us-apple','AAPL','Apple','NASDAQ','NASDAQ','USD','stock',false,'US_PROVIDER','AAPL'),
+('us-microsoft','MSFT','Microsoft','NASDAQ','NASDAQ','USD','stock',false,'US_PROVIDER','MSFT'),
+('us-nvidia','NVDA','NVIDIA','NASDAQ','NASDAQ','USD','stock',false,'US_PROVIDER','NVDA'),
+('us-coca-cola','KO','Coca-Cola','NYSE','NYSE','USD','stock',false,'US_PROVIDER','KO'),
+('us-visa','V','Visa','NYSE','NYSE','USD','stock',false,'US_PROVIDER','V'),
+('etf-spy','SPY','SPDR S&P 500 ETF','GLOBAL_ETF','NYSE ARCA','USD','etf',false,'US_PROVIDER','SPY'),
+('etf-qqq','QQQ','Invesco QQQ ETF','GLOBAL_ETF','NASDAQ','USD','etf',false,'US_PROVIDER','QQQ'),
+('crypto-btc','BTCUSDT','Bitcoin','CRYPTO','BINANCE','USD','crypto',false,'BINANCE','BTCUSDT'),
+('crypto-eth','ETHUSDT','Ethereum','CRYPTO','BINANCE','USD','crypto',false,'BINANCE','ETHUSDT'),
+('sim-namul','NAMUL','NAMUL LAB','NAMUL_SIM','NAMUL EXCHANGE','KRW','simulated',true,'NAMUL_SIM',null),
+('sim-sprout','SPROUT','SPROUT TECH','NAMUL_SIM','NAMUL EXCHANGE','KRW','simulated',true,'NAMUL_SIM',null),
+('sim-leaf','LEAF','GREEN LEAF','NAMUL_SIM','NAMUL EXCHANGE','KRW','simulated',true,'NAMUL_SIM',null),
+('sim-root','ROOT','ROOT ENERGY','NAMUL_SIM','NAMUL EXCHANGE','KRW','simulated',true,'NAMUL_SIM',null)
+on conflict (asset_key) do nothing;
+
+insert into public.namul_investment_quotes
+(asset_key,price,price_krw,previous_close,change_percent,source,quote_kind,status,source_timestamp,received_at)
+values
+('sim-namul',12500,12500,12500,0,'NAMUL SIMULATED MARKET','simulated','live',now(),now()),
+('sim-sprout',8400,8400,8400,0,'NAMUL SIMULATED MARKET','simulated','live',now(),now()),
+('sim-leaf',23000,23000,23000,0,'NAMUL SIMULATED MARKET','simulated','live',now(),now()),
+('sim-root',5700,5700,5700,0,'NAMUL SIMULATED MARKET','simulated','live',now(),now())
+on conflict (asset_key) do nothing;
+
+create or replace function public.namul_investment_get_or_create_account(p_competition_id uuid default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_user uuid := auth.uid();
+  v_account public.namul_investment_accounts%rowtype;
+  v_start numeric(24,2) := 10000000;
+begin
+  if v_user is null then raise exception 'AUTH_REQUIRED'; end if;
+
+  if p_competition_id is null then
+    insert into public.namul_investment_accounts(user_id,account_type,cash_krw,initial_capital_krw)
+    values(v_user,'personal',10000000,10000000)
+    on conflict (user_id) where account_type = 'personal' do nothing;
+    select * into v_account from public.namul_investment_accounts
+      where user_id=v_user and account_type='personal' for update;
+  else
+    select starting_cash_krw into v_start
+      from public.namul_investment_competitions
+      where id=p_competition_id and status='active'
+        and now() between starts_at and ends_at;
+    if not found then raise exception 'COMPETITION_NOT_ACTIVE'; end if;
+
+    insert into public.namul_investment_accounts(user_id,account_type,competition_id,cash_krw,initial_capital_krw)
+    values(v_user,'competition',p_competition_id,v_start,v_start)
+    on conflict (user_id,competition_id) where account_type = 'competition' do nothing;
+    select * into v_account from public.namul_investment_accounts
+      where user_id=v_user and account_type='competition' and competition_id=p_competition_id for update;
+  end if;
+
+  return jsonb_build_object(
+    'account_id',v_account.id,
+    'account_type',v_account.account_type,
+    'competition_id',v_account.competition_id,
+    'cash_krw',v_account.cash_krw,
+    'cash_usd',v_account.cash_usd,
+    'reserved_krw',v_account.reserved_krw,
+    'reserved_usd',v_account.reserved_usd,
+    'initial_capital_krw',v_account.initial_capital_krw
+  );
+end;
+$function$;
+
+create or replace function public.namul_investment_tick_simulated_market()
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare v_count integer;
+begin
+  if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+  update public.namul_investment_quotes q
+    set previous_close=q.price,
+        price=greatest(1,round(q.price * (1 + ((random()-0.5)*0.03)),2)),
+        price_krw=greatest(1,round(q.price_krw * (1 + ((random()-0.5)*0.03)),2)),
+        change_percent=round((((greatest(1,q.price * (1 + ((random()-0.5)*0.03))))/q.price)-1)*100,4),
+        source='NAMUL SIMULATED MARKET',
+        quote_kind='simulated',
+        status='live',
+        source_timestamp=now(),
+        received_at=now()
+  from public.namul_investment_assets a
+  where a.asset_key=q.asset_key and a.is_simulated=true and a.is_active=true;
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$function$;
+
+create or replace function public.namul_investment_process_pending_orders(p_asset_key text default null)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  o record;
+  q record;
+  p record;
+  v_gross numeric(28,8);
+  v_fee numeric(28,8);
+  v_realized numeric(24,2);
+  v_remaining numeric(24,8);
+  v_filled integer := 0;
+  v_currency text;
+  v_reserve_column text;
+begin
+  if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+
+  for o in
+    select * from public.namul_investment_orders
+    where user_id=auth.uid() and status='pending'
+      and (p_asset_key is null or asset_key=p_asset_key)
+    order by created_at
+    for update skip locked
+  loop
+    select a.currency,q.price,q.price_krw,q.status,q.quote_kind,q.received_at
+      into q
+      from public.namul_investment_assets a
+      join public.namul_investment_quotes q on q.asset_key=a.asset_key
+      where a.asset_key=o.asset_key and a.is_active=true;
+    if not found or q.status <> 'live' then continue; end if;
+    if (q.quote_kind='real' and q.received_at < now()-interval '5 days')
+       or (q.quote_kind='simulated' and q.received_at < now()-interval '15 minutes') then
+      continue;
+    end if;
+
+    if o.order_type='limit' then
+      if o.side='buy' and q.price > o.limit_price then continue; end if;
+      if o.side='sell' and q.price < o.limit_price then continue; end if;
+    end if;
+
+    v_currency := o.currency;
+    v_gross := q.price * o.quantity;
+    v_fee := round(v_gross * 0.001,8);
+
+    perform 1 from public.namul_investment_accounts
+      where id=o.account_id and user_id=auth.uid() for update;
+
+    if o.side='buy' then
+      if v_currency='KRW' then
+        update public.namul_investment_accounts
+          set reserved_krw=greatest(0,reserved_krw-o.reserved_cash),
+              cash_krw=cash_krw-(v_gross+v_fee),updated_at=now()
+          where id=o.account_id;
+      else
+        update public.namul_investment_accounts
+          set reserved_usd=greatest(0,reserved_usd-o.reserved_cash),
+              cash_usd=cash_usd-(v_gross+v_fee),updated_at=now()
+          where id=o.account_id;
+      end if;
+
+      insert into public.namul_investment_positions(account_id,asset_key,quantity,average_price,average_cost_krw)
+      values(o.account_id,o.asset_key,o.quantity,q.price,q.price_krw)
+      on conflict(account_id,asset_key) do update
+      set average_price=(
+            (public.namul_investment_positions.average_price * public.namul_investment_positions.quantity)
+            + (excluded.average_price * excluded.quantity)
+          ) / nullif(public.namul_investment_positions.quantity + excluded.quantity,0),
+          average_cost_krw=(
+            (public.namul_investment_positions.average_cost_krw * public.namul_investment_positions.quantity)
+            + (excluded.average_cost_krw * excluded.quantity)
+          ) / nullif(public.namul_investment_positions.quantity + excluded.quantity,0),
+          quantity=public.namul_investment_positions.quantity+excluded.quantity,
+          updated_at=now();
+
+      insert into public.namul_investment_ledger(
+        user_id,account_id,order_id,asset_key,event_type,currency,quantity,price,gross_amount,fee,cash_delta,realized_pnl_krw
+      ) values (
+        o.user_id,o.account_id,o.id,o.asset_key,'buy',v_currency,o.quantity,q.price,v_gross,v_fee,-(v_gross+v_fee),0
+      );
+    else
+      select * into p from public.namul_investment_positions
+        where account_id=o.account_id and asset_key=o.asset_key for update;
+      if not found or p.quantity < o.quantity or p.reserved_quantity < o.reserved_quantity then
+        update public.namul_investment_orders set status='rejected',updated_at=now() where id=o.id;
+        continue;
+      end if;
+
+      v_realized := round((q.price_krw-p.average_cost_krw)*o.quantity,2);
+      v_remaining := p.quantity-o.quantity;
+
+      if v_currency='KRW' then
+        update public.namul_investment_accounts
+          set reserved_krw=greatest(0,reserved_krw-o.reserved_cash),
+              cash_krw=cash_krw+(v_gross-v_fee),updated_at=now()
+          where id=o.account_id;
+      else
+        update public.namul_investment_accounts
+          set reserved_usd=greatest(0,reserved_usd-o.reserved_cash),
+              cash_usd=cash_usd+(v_gross-v_fee),updated_at=now()
+          where id=o.account_id;
+      end if;
+
+      if v_remaining=0 and p.reserved_quantity-o.reserved_quantity=0 then
+        delete from public.namul_investment_positions
+          where account_id=o.account_id and asset_key=o.asset_key;
+      else
+        update public.namul_investment_positions
+          set quantity=v_remaining,
+              reserved_quantity=greatest(0,reserved_quantity-o.reserved_quantity),
+              realized_pnl_krw=realized_pnl_krw+v_realized,
+              updated_at=now()
+          where account_id=o.account_id and asset_key=o.asset_key;
+      end if;
+
+      insert into public.namul_investment_ledger(
+        user_id,account_id,order_id,asset_key,event_type,currency,quantity,price,gross_amount,fee,cash_delta,realized_pnl_krw
+      ) values (
+        o.user_id,o.account_id,o.id,o.asset_key,'sell',v_currency,-o.quantity,q.price,v_gross,v_fee,(v_gross-v_fee),v_realized
+      );
+    end if;
+
+    update public.namul_investment_orders
+      set status='filled',filled_quantity=o.quantity,fill_price=q.price,fee=v_fee,updated_at=now()
+      where id=o.id;
+    v_filled := v_filled+1;
+  end loop;
+
+  return v_filled;
+end;
+$function$;
+
+create or replace function public.namul_investment_place_order(
+  p_asset_key text,
+  p_side text,
+  p_order_type text,
+  p_quantity numeric,
+  p_limit_price numeric default null,
+  p_idempotency_key uuid default gen_random_uuid(),
+  p_competition_id uuid default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_user uuid := auth.uid();
+  v_account jsonb;
+  v_account_id uuid;
+  v_asset public.namul_investment_assets%rowtype;
+  v_quote public.namul_investment_quotes%rowtype;
+  v_cash numeric(28,8);
+  v_reserved numeric(28,8);
+  v_reserve numeric(28,8) := 0;
+  v_limit numeric(28,10);
+  v_position public.namul_investment_positions%rowtype;
+  v_order_id uuid;
+  v_existing public.namul_investment_orders%rowtype;
+begin
+  if v_user is null then raise exception 'AUTH_REQUIRED'; end if;
+  if p_quantity is null or p_quantity <= 0 or p_quantity > 100000000 then raise exception 'INVALID_QUANTITY'; end if;
+  if p_side not in ('buy','sell') then raise exception 'INVALID_SIDE'; end if;
+  if p_order_type not in ('market','limit') then raise exception 'INVALID_ORDER_TYPE'; end if;
+  if p_order_type='limit' and (p_limit_price is null or p_limit_price <= 0) then raise exception 'INVALID_LIMIT_PRICE'; end if;
+
+  select * into v_existing from public.namul_investment_orders
+    where user_id=v_user and idempotency_key=p_idempotency_key;
+  if found then
+    return jsonb_build_object('ok',true,'order_id',v_existing.id,'status',v_existing.status,'duplicate',true);
+  end if;
+
+  v_account := public.namul_investment_get_or_create_account(p_competition_id);
+  v_account_id := (v_account->>'account_id')::uuid;
+
+  select * into v_asset from public.namul_investment_assets
+    where asset_key=p_asset_key and is_active=true;
+  if not found then raise exception 'ASSET_UNAVAILABLE'; end if;
+
+  select * into v_quote from public.namul_investment_quotes
+    where asset_key=p_asset_key;
+  if not found or v_quote.status <> 'live' then raise exception 'QUOTE_UNAVAILABLE'; end if;
+  if (v_quote.quote_kind='real' and v_quote.received_at < now()-interval '5 days')
+     or (v_quote.quote_kind='simulated' and v_quote.received_at < now()-interval '15 minutes') then
+    raise exception 'QUOTE_STALE';
+  end if;
+
+  v_limit := case when p_order_type='market' then v_quote.price else p_limit_price end;
+
+  perform 1 from public.namul_investment_accounts
+    where id=v_account_id and user_id=v_user for update;
+
+  if p_side='buy' then
+    v_reserve := round(v_limit*p_quantity*1.001,8);
+    if v_asset.currency='KRW' then
+      select cash_krw,reserved_krw into v_cash,v_reserved
+        from public.namul_investment_accounts where id=v_account_id;
+      if v_cash-v_reserved < v_reserve then raise exception 'INSUFFICIENT_CASH'; end if;
+      update public.namul_investment_accounts set reserved_krw=reserved_krw+v_reserve,updated_at=now() where id=v_account_id;
+    else
+      select cash_usd,reserved_usd into v_cash,v_reserved
+        from public.namul_investment_accounts where id=v_account_id;
+      if v_cash-v_reserved < v_reserve then raise exception 'INSUFFICIENT_CASH'; end if;
+      update public.namul_investment_accounts set reserved_usd=reserved_usd+v_reserve,updated_at=now() where id=v_account_id;
+    end if;
+  else
+    select * into v_position from public.namul_investment_positions
+      where account_id=v_account_id and asset_key=p_asset_key for update;
+    if not found or v_position.quantity-v_position.reserved_quantity < p_quantity then raise exception 'INSUFFICIENT_SHARES'; end if;
+    update public.namul_investment_positions
+      set reserved_quantity=reserved_quantity+p_quantity,updated_at=now()
+      where account_id=v_account_id and asset_key=p_asset_key;
+  end if;
+
+  insert into public.namul_investment_orders(
+    user_id,account_id,asset_key,side,order_type,quantity,limit_price,currency,reserved_cash,reserved_quantity,idempotency_key
+  ) values (
+    v_user,v_account_id,p_asset_key,p_side,p_order_type,p_quantity,
+    case when p_order_type='limit' then p_limit_price else null end,
+    v_asset.currency,
+    case when p_side='buy' then v_reserve else 0 end,
+    case when p_side='sell' then p_quantity else 0 end,
+    p_idempotency_key
+  ) returning id into v_order_id;
+
+  perform public.namul_investment_process_pending_orders(p_asset_key);
+
+  select * into v_existing from public.namul_investment_orders where id=v_order_id;
+  return jsonb_build_object('ok',true,'order_id',v_order_id,'status',v_existing.status,'filled_quantity',v_existing.filled_quantity);
+end;
+$function$;
+
+create or replace function public.namul_investment_cancel_order(p_order_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  o public.namul_investment_orders%rowtype;
+begin
+  if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+  select * into o from public.namul_investment_orders
+    where id=p_order_id and user_id=auth.uid() for update;
+  if not found then raise exception 'ORDER_NOT_FOUND'; end if;
+  if o.status <> 'pending' then raise exception 'ORDER_NOT_PENDING'; end if;
+
+  perform 1 from public.namul_investment_accounts where id=o.account_id for update;
+  if o.side='buy' then
+    if o.currency='KRW' then
+      update public.namul_investment_accounts set reserved_krw=greatest(0,reserved_krw-o.reserved_cash),updated_at=now() where id=o.account_id;
+    else
+      update public.namul_investment_accounts set reserved_usd=greatest(0,reserved_usd-o.reserved_cash),updated_at=now() where id=o.account_id;
+    end if;
+  else
+    update public.namul_investment_positions
+      set reserved_quantity=greatest(0,reserved_quantity-o.reserved_quantity),updated_at=now()
+      where account_id=o.account_id and asset_key=o.asset_key;
+  end if;
+  update public.namul_investment_orders set status='cancelled',updated_at=now() where id=o.id;
+  return jsonb_build_object('ok',true,'order_id',o.id,'status','cancelled');
+end;
+$function$;
+
+create or replace function public.namul_investment_exchange_currency(p_from_currency text,p_amount numeric,p_competition_id uuid default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_account jsonb;
+  v_account_id uuid;
+  v_rate numeric(20,8);
+  v_fee numeric(24,8);
+  v_receive numeric(28,8);
+begin
+  if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+  if p_amount is null or p_amount <= 0 then raise exception 'INVALID_AMOUNT'; end if;
+  if p_from_currency not in ('KRW','USD') then raise exception 'INVALID_CURRENCY'; end if;
+  v_account := public.namul_investment_get_or_create_account(p_competition_id);
+  v_account_id := (v_account->>'account_id')::uuid;
+
+  select rate into v_rate from public.namul_investment_fx_rates
+    where currency_pair='USD_KRW' and status='live' and received_at>now()-interval '5 days';
+  if not found then raise exception 'FX_RATE_UNAVAILABLE'; end if;
+
+  perform 1 from public.namul_investment_accounts where id=v_account_id for update;
+  v_fee := round(p_amount*0.0015,8);
+
+  if p_from_currency='KRW' then
+    if (select cash_krw-reserved_krw from public.namul_investment_accounts where id=v_account_id) < p_amount then
+      raise exception 'INSUFFICIENT_CASH';
+    end if;
+    v_receive := round((p_amount-v_fee)/v_rate,8);
+    update public.namul_investment_accounts
+      set cash_krw=cash_krw-p_amount,cash_usd=cash_usd+v_receive,updated_at=now()
+      where id=v_account_id;
+    insert into public.namul_investment_ledger(user_id,account_id,event_type,currency,gross_amount,fee,cash_delta,memo,metadata)
+      values(auth.uid(),v_account_id,'fx','KRW',p_amount,v_fee,-p_amount,'KRW to USD',jsonb_build_object('received_currency','USD','received_amount',v_receive,'usd_krw',v_rate));
+  else
+    if (select cash_usd-reserved_usd from public.namul_investment_accounts where id=v_account_id) < p_amount then
+      raise exception 'INSUFFICIENT_CASH';
+    end if;
+    v_receive := round((p_amount-v_fee)*v_rate,2);
+    update public.namul_investment_accounts
+      set cash_usd=cash_usd-p_amount,cash_krw=cash_krw+v_receive,updated_at=now()
+      where id=v_account_id;
+    insert into public.namul_investment_ledger(user_id,account_id,event_type,currency,gross_amount,fee,cash_delta,memo,metadata)
+      values(auth.uid(),v_account_id,'fx','USD',p_amount,v_fee,-p_amount,'USD to KRW',jsonb_build_object('received_currency','KRW','received_amount',v_receive,'usd_krw',v_rate));
+  end if;
+
+  return jsonb_build_object('ok',true,'from_currency',p_from_currency,'amount',p_amount,'received_amount',v_receive,'fx_rate',v_rate,'fee',v_fee);
+end;
+$function$;
+
+create or replace function public.namul_investment_join_competition(p_competition_id uuid)
+returns jsonb
+language sql
+security definer
+set search_path = public, pg_temp
+as $function$
+  select public.namul_investment_get_or_create_account(p_competition_id);
+$function$;
+
+create or replace function public.namul_investment_competition_leaderboard(p_competition_id uuid)
+returns table(
+  rank bigint,
+  user_id uuid,
+  nickname text,
+  total_value_krw numeric,
+  return_percent numeric
+)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $function$
+  with fx as (
+    select rate from public.namul_investment_fx_rates
+    where currency_pair='USD_KRW' and status='live'
+    order by received_at desc limit 1
+  ),
+  totals as (
+    select a.user_id,p.nickname,a.initial_capital_krw,
+      a.cash_krw + (a.cash_usd * coalesce((select rate from fx),0)) +
+      coalesce(sum(pos.quantity*q.price_krw),0) as total_value
+    from public.namul_investment_accounts a
+    join public.profiles p on p.user_id=a.user_id
+    left join public.namul_investment_positions pos on pos.account_id=a.id
+    left join public.namul_investment_quotes q on q.asset_key=pos.asset_key and q.status='live'
+    where a.account_type='competition' and a.competition_id=p_competition_id
+    group by a.user_id,p.nickname,a.initial_capital_krw,a.cash_krw,a.cash_usd
+  )
+  select row_number() over(order by total_value desc) as rank,
+    user_id,nickname,round(total_value,2),
+    round(((total_value/initial_capital_krw)-1)*100,4)
+  from totals
+  order by total_value desc;
+$function$;
+
+create or replace function public.namul_investment_admin_adjust_cash(
+  p_user_id uuid,p_amount_krw numeric,p_reason text,p_competition_id uuid default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_account public.namul_investment_accounts%rowtype;
+  v_balance numeric(24,2);
+begin
+  if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+  if p_user_id is null or p_amount_krw is null or p_amount_krw=0 or abs(p_amount_krw)>100000000 then
+    raise exception 'INVALID_AMOUNT';
+  end if;
+  if char_length(btrim(coalesce(p_reason,'')))<2 then raise exception 'INVALID_REASON'; end if;
+
+  select * into v_account from public.namul_investment_accounts
+    where user_id=p_user_id
+      and ((p_competition_id is null and account_type='personal')
+        or (p_competition_id is not null and account_type='competition' and competition_id=p_competition_id))
+    for update;
+  if not found then raise exception 'ACCOUNT_NOT_FOUND'; end if;
+  if v_account.cash_krw + p_amount_krw < v_account.reserved_krw then raise exception 'INSUFFICIENT_BALANCE'; end if;
+
+  update public.namul_investment_accounts
+    set cash_krw=cash_krw+p_amount_krw,updated_at=now()
+    where id=v_account.id returning cash_krw into v_balance;
+
+  insert into public.namul_investment_ledger(
+    user_id,account_id,event_type,currency,cash_delta,memo,metadata
+  ) values (
+    p_user_id,v_account.id,'admin_adjustment','KRW',p_amount_krw,left(btrim(p_reason),200),
+    jsonb_build_object('actor_id',auth.uid())
+  );
+
+  insert into public.namul_investment_admin_audit(actor_id,action,target_user_id,account_id,details)
+  values(auth.uid(),'cash_adjustment',p_user_id,v_account.id,jsonb_build_object('amount_krw',p_amount_krw,'reason',p_reason));
+
+  return jsonb_build_object('ok',true,'balance_krw',v_balance);
+end;
+$function$;
+
+create or replace function public.namul_investment_admin_create_competition(
+  p_name text,p_period_type text,p_starts_at timestamptz,p_ends_at timestamptz,p_starting_cash_krw numeric default 10000000
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare v_id uuid;
+begin
+  if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+  if char_length(btrim(coalesce(p_name,''))) not between 2 and 60 then raise exception 'INVALID_NAME'; end if;
+  if p_period_type not in ('daily','weekly','monthly','seasonal') then raise exception 'INVALID_PERIOD'; end if;
+  if p_starts_at is null or p_ends_at is null or p_ends_at<=p_starts_at then raise exception 'INVALID_DATES'; end if;
+  if p_starting_cash_krw<=0 or p_starting_cash_krw>1000000000 then raise exception 'INVALID_STARTING_CASH'; end if;
+
+  insert into public.namul_investment_competitions(name,period_type,starts_at,ends_at,starting_cash_krw,status,created_by)
+  values(btrim(p_name),p_period_type,p_starts_at,p_ends_at,p_starting_cash_krw,
+    case when now() between p_starts_at and p_ends_at then 'active' else 'scheduled' end,auth.uid())
+  returning id into v_id;
+
+  insert into public.namul_investment_admin_audit(actor_id,action,details)
+  values(auth.uid(),'competition_create',jsonb_build_object('competition_id',v_id,'name',p_name,'period_type',p_period_type));
+
+  return v_id;
+end;
+$function$;
+
+create or replace function public.namul_investment_admin_pay_dividend(
+  p_asset_key text,p_amount_per_share numeric,p_currency text default 'KRW'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  r record;
+  v_total numeric(28,8) := 0;
+  v_event uuid;
+  v_amount numeric(28,8);
+begin
+  if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+  if p_amount_per_share is null or p_amount_per_share<=0 then raise exception 'INVALID_DIVIDEND'; end if;
+  if p_currency not in ('KRW','USD') then raise exception 'INVALID_CURRENCY'; end if;
+  if not exists(select 1 from public.namul_investment_assets where asset_key=p_asset_key and currency=p_currency) then
+    raise exception 'ASSET_CURRENCY_MISMATCH';
+  end if;
+
+  insert into public.namul_investment_dividend_events(asset_key,amount_per_share,currency,created_by)
+  values(p_asset_key,p_amount_per_share,p_currency,auth.uid()) returning id into v_event;
+
+  for r in
+    select p.account_id,p.quantity,a.user_id
+    from public.namul_investment_positions p
+    join public.namul_investment_accounts a on a.id=p.account_id
+    where p.asset_key=p_asset_key and p.quantity>0
+    for update of p,a
+  loop
+    v_amount := round(r.quantity*p_amount_per_share,8);
+    if p_currency='KRW' then
+      update public.namul_investment_accounts set cash_krw=cash_krw+v_amount,updated_at=now() where id=r.account_id;
+    else
+      update public.namul_investment_accounts set cash_usd=cash_usd+v_amount,updated_at=now() where id=r.account_id;
+    end if;
+    insert into public.namul_investment_ledger(user_id,account_id,asset_key,event_type,currency,quantity,price,gross_amount,cash_delta,memo,metadata)
+    values(r.user_id,r.account_id,p_asset_key,'dividend',p_currency,r.quantity,p_amount_per_share,v_amount,v_amount,
+      '배당금 지급',jsonb_build_object('dividend_event_id',v_event));
+    v_total := v_total+v_amount;
+  end loop;
+
+  insert into public.namul_investment_admin_audit(actor_id,action,details)
+  values(auth.uid(),'dividend_pay',jsonb_build_object('dividend_event_id',v_event,'asset_key',p_asset_key,'amount_per_share',p_amount_per_share,'total_paid',v_total));
+
+  return jsonb_build_object('ok',true,'event_id',v_event,'total_paid',v_total,'currency',p_currency);
+end;
+$function$;
+
+revoke all on function public.namul_investment_get_or_create_account(uuid) from public;
+revoke all on function public.namul_investment_tick_simulated_market() from public;
+revoke all on function public.namul_investment_process_pending_orders(text) from public;
+revoke all on function public.namul_investment_place_order(text,text,text,numeric,numeric,uuid,uuid) from public;
+revoke all on function public.namul_investment_cancel_order(uuid) from public;
+revoke all on function public.namul_investment_exchange_currency(text,numeric,uuid) from public;
+revoke all on function public.namul_investment_join_competition(uuid) from public;
+revoke all on function public.namul_investment_competition_leaderboard(uuid) from public;
+revoke all on function public.namul_investment_admin_adjust_cash(uuid,numeric,text,uuid) from public;
+revoke all on function public.namul_investment_admin_create_competition(text,text,timestamptz,timestamptz,numeric) from public;
+revoke all on function public.namul_investment_admin_pay_dividend(text,numeric,text) from public;
+
+grant execute on function public.namul_investment_get_or_create_account(uuid) to authenticated;
+grant execute on function public.namul_investment_tick_simulated_market() to authenticated;
+grant execute on function public.namul_investment_process_pending_orders(text) to authenticated;
+grant execute on function public.namul_investment_place_order(text,text,text,numeric,numeric,uuid,uuid) to authenticated;
+grant execute on function public.namul_investment_cancel_order(uuid) to authenticated;
+grant execute on function public.namul_investment_exchange_currency(text,numeric,uuid) to authenticated;
+grant execute on function public.namul_investment_join_competition(uuid) to authenticated;
+grant execute on function public.namul_investment_competition_leaderboard(uuid) to authenticated;
+grant execute on function public.namul_investment_admin_adjust_cash(uuid,numeric,text,uuid) to authenticated;
+grant execute on function public.namul_investment_admin_create_competition(text,text,timestamptz,timestamptz,numeric) to authenticated;
+grant execute on function public.namul_investment_admin_pay_dividend(text,numeric,text) to authenticated;
