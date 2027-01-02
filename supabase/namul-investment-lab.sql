@@ -1125,6 +1125,34 @@ begin
 end;
 $function$;
 
+create or replace function public.namul_investment_admin_list_assets()
+returns table(
+  asset_key text,
+  symbol text,
+  name text,
+  market text,
+  currency text,
+  is_simulated boolean,
+  is_active boolean,
+  last_price numeric,
+  quote_status text,
+  quote_source text
+)
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+begin
+  if not public.namul_is_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+  return query
+  select a.asset_key,a.symbol,a.name,a.market,a.currency,a.is_simulated,a.is_active,
+    q.price,q.status,q.source
+  from public.namul_investment_assets a
+  left join public.namul_investment_quotes q on q.asset_key=a.asset_key
+  order by a.market,a.symbol;
+end;
+$function$;
+
 create or replace function public.namul_investment_admin_list_accounts(p_query text default null)
 returns table(
   account_id uuid,
@@ -1374,3 +1402,6 @@ revoke all on function public.namul_investment_admin_dashboard_stats() from publ
 revoke all on function public.namul_investment_admin_anomalies() from public;
 grant execute on function public.namul_investment_admin_dashboard_stats() to authenticated;
 grant execute on function public.namul_investment_admin_anomalies() to authenticated;
+
+revoke all on function public.namul_investment_admin_list_assets() from public;
+grant execute on function public.namul_investment_admin_list_assets() to authenticated;
