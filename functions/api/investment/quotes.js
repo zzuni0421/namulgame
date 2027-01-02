@@ -35,8 +35,11 @@ function dateFromKrx(value) {
   const raw = String(value || "").replace(/\D/g, "");
   if (raw.length !== 8) return null;
   const y = raw.slice(0, 4), m = raw.slice(4, 6), d = raw.slice(6, 8);
-  const parsed = new Date(y + "-" + m + "-" + d + "T15:30:00+09:00");
-  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
+  const day = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+  if (day.getUTCFullYear() !== Number(y) ||
+      day.getUTCMonth() !== Number(m) - 1 ||
+      day.getUTCDate() !== Number(d)) return null;
+  return new Date(y + "-" + m + "-" + d + "T15:30:00+09:00").toISOString();
 }
 
 async function saveQuote(env, quote) {
